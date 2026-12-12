@@ -1,0 +1,65 @@
+// Typed access to the Rust commands in src-tauri/src/commands.rs.
+
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+
+export interface Account {
+  name: string;
+  command: string;
+  active: boolean;
+  claudeCodeEmail: string | null;
+  hasDesktopData: boolean;
+}
+
+export type PanelState =
+  | { kind: "fresh"; claudeCodeEmail: string | null }
+  | { kind: "legacyFound"; active: string | null; stored: string[]; claudeCodeEmail: string | null }
+  | { kind: "ready"; accounts: Account[] };
+
+/** Whether to go ahead while Claude Code sessions are running. */
+export type Sessions = "refuse" | "allow";
+
+export interface ImportAnswers {
+  activeName: string | null;
+  claudeCodeOwner: string | null;
+  sessions: Sessions;
+}
+
+export interface SwitchResult {
+  account: string;
+  relaunchError: string | null;
+}
+
+export type CommandError =
+  | { kind: "claudeCodeRunning"; count: number }
+  | { kind: "failed"; message: string };
+
+export const api = {
+  panelState: () => invoke<PanelState>("panel_state"),
+  initAccount: (name: string) => invoke<void>("init_account", { name }),
+  importSetup: (answers: ImportAnswers) => invoke<void>("import_setup", { answers }),
+  switchAccount: (command: string, sessions: Sessions) =>
+    invoke<SwitchResult>("switch_account", { choice: { command, sessions } }),
+  addAccount: (name: string) => invoke<void>("add_account", { name }),
+  renameAccount: (command: string, name: string) =>
+    invoke<void>("rename_account", { rename: { command, name } }),
+  removeAccount: (command: string) => invoke<void>("remove_account", { command }),
+  hidePanel: () => invoke<void>("hide_panel"),
+  quit: () => invoke<void>("quit"),
+};
+
+/** The panel was opened, or accounts changed elsewhere (for example in the terminal). */
+export async function onRefreshNeeded(callback: () => void): Promise<UnlistenFn> {
+  const unlisteners = await Promise.all([
+    listen("panel-opened", callback),
+    listen("accounts-changed", callback),
+  ]);
+  return () => unlisteners.forEach((unlisten) => unlisten());
+}
+
+export function asCommandError(error: unknown): CommandError {
+  if (typeof error === "object" && error !== null && "kind" in error) {
+    return error as CommandError;
+  }
+  return { kind: "failed", message: String(error) };
+}

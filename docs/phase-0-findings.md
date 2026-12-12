@@ -25,6 +25,13 @@ copy of `~/.claude.json`.
   prompt. Update (`-U`) and delete work the same way.
 - **Gotcha**: `security … -w` prints the value as hex when it contains
   non-ASCII bytes. The reader must detect and decode that.
+- **Gotcha**: a `security -i` input line longer than about 4 KB fails with
+  exit status 1 *and still stores a corrupted value*. Claude Code sends
+  longer values as arguments instead; Yee-haw does the same above 4032 bytes.
+  (Found while building Phase 1.)
+- **Config file**: Claude Code uses `<config dir>/.config.json` if it exists,
+  otherwise `.claude.json` in `CLAUDE_CONFIG_DIR` or the home folder.
+- **Item not found**: `security` exits with status 44 for find and delete.
 - **Running sessions** cache the credential for 30 s and write it back when they
   refresh the token. That is why a switch warns about open Claude Code sessions.
 
