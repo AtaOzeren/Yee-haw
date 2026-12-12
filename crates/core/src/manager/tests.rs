@@ -536,6 +536,20 @@ mod managing_accounts {
     }
 
     #[test]
+    fn a_chosen_avatar_is_kept() {
+        let scenario = Scenario::new();
+        scenario.init("ata");
+        let chosen = crate::accounts::Avatar::nth(9);
+
+        scenario.manager.set_avatar("ata", chosen).unwrap();
+
+        assert_eq!(
+            scenario.manager.summaries().unwrap()[0].account.avatar,
+            chosen
+        );
+    }
+
+    #[test]
     fn the_active_account_cannot_be_removed() {
         let scenario = Scenario::new();
         scenario.init("ata");

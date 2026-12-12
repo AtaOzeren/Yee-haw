@@ -40,6 +40,7 @@ fn main() -> ExitCode {
             commands::switch_account,
             commands::add_account,
             commands::rename_account,
+            commands::set_avatar,
             commands::remove_account,
             commands::hide_panel,
             commands::quit,

@@ -12,6 +12,8 @@ export function installPreviewMocks(state: string | null): void {
     {
       name: "ata",
       command: "ata",
+      icon: "hat",
+      color: "orange",
       active: true,
       claudeCodeEmail: "ata@example.com",
       hasDesktopData: true,
@@ -19,6 +21,8 @@ export function installPreviewMocks(state: string | null): void {
     {
       name: "ahmet",
       command: "ahmet",
+      icon: "boot",
+      color: "turquoise",
       active: false,
       claudeCodeEmail: "ahmet@example.com",
       hasDesktopData: true,
@@ -26,6 +30,8 @@ export function installPreviewMocks(state: string | null): void {
     {
       name: "Side Project",
       command: "side-project",
+      icon: "cactus",
+      color: "brick",
       active: false,
       claudeCodeEmail: null,
       hasDesktopData: false,
@@ -75,7 +81,15 @@ export function installPreviewMocks(state: string | null): void {
           const name = String(args.name);
           accounts = [
             ...accounts,
-            { name, command: toCommand(name), active: false, claudeCodeEmail: null, hasDesktopData: false },
+            {
+              name,
+              command: toCommand(name),
+              icon: "horseshoe",
+              color: "sage",
+              active: false,
+              claudeCodeEmail: null,
+              hasDesktopData: false,
+            },
           ];
           return null;
         }
@@ -88,6 +102,15 @@ export function installPreviewMocks(state: string | null): void {
           );
           return null;
         }
+        case "set_avatar": {
+          const choice = args.choice as Pick<Account, "command" | "icon" | "color">;
+          accounts = accounts.map((account) =>
+            account.command === choice.command
+              ? { ...account, icon: choice.icon, color: choice.color }
+              : account,
+          );
+          return null;
+        }
         case "remove_account":
           accounts = accounts.filter((account) => account.command !== args.command);
           return null;
@@ -95,6 +118,8 @@ export function installPreviewMocks(state: string | null): void {
         case "import_setup":
           state = "ready";
           return null;
+        case "plugin:app|version":
+          return "0.1.0";
         case "plugin:autostart|is_enabled":
           return autostart;
         case "plugin:autostart|enable":

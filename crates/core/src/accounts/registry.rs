@@ -1,4 +1,7 @@
-use super::name::{CommandName, DisplayName};
+use super::{
+    avatar::Avatar,
+    name::{CommandName, DisplayName},
+};
 use crate::{Error, Result, fs_util};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, fmt, path::Path};
@@ -27,6 +30,7 @@ pub struct Account {
     pub id: AccountId,
     pub name: DisplayName,
     pub command: CommandName,
+    pub avatar: Avatar,
 }
 
 /// A name for a new or renamed account; without a command name one is derived from the name.
@@ -64,6 +68,7 @@ impl Registry {
             id: AccountId::generate(),
             name: first.name,
             command,
+            avatar: Avatar::nth(0),
         };
         Self {
             active: account.id,
@@ -123,16 +128,36 @@ impl Registry {
     }
 
     pub fn add(&mut self, request: AccountRequest) -> Result<Account> {
-        let account = self.build(AccountId::generate(), request)?;
+        let id = AccountId::generate();
+        let (name, command) = self.validate(id, request)?;
+        let account = Account {
+            id,
+            name,
+            command,
+            avatar: Avatar::first_unused(&self.avatars()),
+        };
         self.accounts.push(account.clone());
         Ok(account)
     }
 
+    /// Changes the name and command; the account keeps its identity and avatar.
     pub fn rename(&mut self, id: AccountId, request: AccountRequest) -> Result<Account> {
         let position = self.position(id)?;
-        let renamed = self.build(id, request)?;
-        self.accounts[position] = renamed.clone();
-        Ok(renamed)
+        let (name, command) = self.validate(id, request)?;
+        let account = &mut self.accounts[position];
+        account.name = name;
+        account.command = command;
+        Ok(account.clone())
+    }
+
+    pub fn set_avatar(&mut self, id: AccountId, avatar: Avatar) -> Result<Account> {
+        let position = self.position(id)?;
+        self.accounts[position].avatar = avatar;
+        Ok(self.accounts[position].clone())
+    }
+
+    fn avatars(&self) -> Vec<Avatar> {
+        self.accounts.iter().map(|account| account.avatar).collect()
     }
 
     pub fn remove(&mut self, id: AccountId) -> Result<Account> {
@@ -164,8 +189,13 @@ impl Registry {
             .ok_or_else(|| Error::UnknownAccount(id.to_string()))
     }
 
-    /// Checks the request against every other account (an account may keep its own names).
-    fn build(&self, id: AccountId, request: AccountRequest) -> Result<Account> {
+    /// Checks the request against every other account (an account may keep its own names) and
+    /// settles the command name.
+    fn validate(
+        &self,
+        id: AccountId,
+        request: AccountRequest,
+    ) -> Result<(DisplayName, CommandName)> {
         if self.claimed_by_another(id, request.name.as_str()) {
             return Err(Error::DuplicateName(request.name.to_string()));
         }
@@ -176,11 +206,7 @@ impl Registry {
             Some(explicit) => explicit,
             None => self.free_command(id, CommandName::derive_from(&request.name)),
         };
-        Ok(Account {
-            id,
-            name: request.name,
-            command,
-        })
+        Ok((request.name, command))
     }
 
     fn claimed_by_another(&self, id: AccountId, word: &str) -> bool {
@@ -218,7 +244,17 @@ struct RegistryFile {
     active: AccountId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     previous: Option<AccountId>,
-    accounts: Vec<Account>,
+    accounts: Vec<AccountRecord>,
+}
+
+/// An account as stored; files written before avatars existed have none.
+#[derive(Serialize, Deserialize)]
+struct AccountRecord {
+    id: AccountId,
+    name: DisplayName,
+    command: CommandName,
+    #[serde(default)]
+    avatar: Option<Avatar>,
 }
 
 impl TryFrom<RegistryFile> for Registry {
@@ -226,8 +262,16 @@ impl TryFrom<RegistryFile> for Registry {
 
     fn try_from(file: RegistryFile) -> std::result::Result<Self, String> {
         let mut ids = HashSet::new();
-        for (index, account) in file.accounts.iter().enumerate() {
-            let clashes = file.accounts[..index].iter().any(|earlier| {
+        let mut accounts: Vec<Account> = Vec::with_capacity(file.accounts.len());
+        for record in file.accounts {
+            let worn: Vec<Avatar> = accounts.iter().map(|account| account.avatar).collect();
+            let account = Account {
+                id: record.id,
+                name: record.name,
+                command: record.command,
+                avatar: record.avatar.unwrap_or_else(|| Avatar::first_unused(&worn)),
+            };
+            let clashes = accounts.iter().any(|earlier| {
                 earlier.claims(account.name.as_str()) || earlier.claims(account.command.as_str())
             });
             if !ids.insert(account.id) || clashes {
@@ -236,6 +280,7 @@ impl TryFrom<RegistryFile> for Registry {
                     account.name
                 ));
             }
+            accounts.push(account);
         }
         if !ids.contains(&file.active) {
             return Err("the active account is not in the list".to_owned());
@@ -243,7 +288,7 @@ impl TryFrom<RegistryFile> for Registry {
         Ok(Self {
             active: file.active,
             previous: file.previous.filter(|id| ids.contains(id)),
-            accounts: file.accounts,
+            accounts,
         })
     }
 }
@@ -253,7 +298,16 @@ impl From<Registry> for RegistryFile {
         Self {
             active: registry.active,
             previous: registry.previous,
-            accounts: registry.accounts,
+            accounts: registry
+                .accounts
+                .into_iter()
+                .map(|account| AccountRecord {
+                    id: account.id,
+                    name: account.name,
+                    command: account.command,
+                    avatar: Some(account.avatar),
+                })
+                .collect(),
         }
     }
 }
@@ -471,6 +525,43 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn new_accounts_get_different_avatars() {
+        let registry = registry_with(&["ata", "ahmet", "Side Project"]);
+        let avatars: Vec<Avatar> = registry.accounts().iter().map(|a| a.avatar).collect();
+        assert_eq!(avatars, [Avatar::nth(0), Avatar::nth(1), Avatar::nth(2)]);
+    }
+
+    #[test]
+    fn rename_keeps_the_avatar_and_set_avatar_changes_it() {
+        let mut registry = registry_with(&["ata", "ahmet"]);
+        let id = registry.find("ahmet").unwrap().id;
+        let chosen = Avatar::nth(7);
+
+        registry.set_avatar(id, chosen).unwrap();
+        let renamed = registry.rename(id, request("Ahmet Bey")).unwrap();
+
+        assert_eq!(renamed.avatar, chosen);
+    }
+
+    #[test]
+    fn files_from_before_avatars_get_default_avatars() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("accounts.toml");
+        std::fs::write(
+            &path,
+            "active = \"00000000-0000-0000-0000-000000000001\"\n\n\
+             [[accounts]]\nid = \"00000000-0000-0000-0000-000000000001\"\nname = \"ata\"\ncommand = \"ata\"\n\n\
+             [[accounts]]\nid = \"00000000-0000-0000-0000-000000000002\"\nname = \"ahmet\"\ncommand = \"ahmet\"\n",
+        )
+        .unwrap();
+
+        let registry = Registry::load(&path).unwrap().unwrap();
+
+        assert_eq!(registry.accounts()[0].avatar, Avatar::nth(0));
+        assert_eq!(registry.accounts()[1].avatar, Avatar::nth(1));
     }
 
     #[test]

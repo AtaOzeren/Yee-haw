@@ -8,43 +8,65 @@
   let { count, onconfirm, oncancel }: Props = $props();
 </script>
 
-<div class="question" role="alertdialog" aria-labelledby="sessions-title">
-  <h2 id="sessions-title">
-    {count} Claude Code {count === 1 ? "session is" : "sessions are"} running
-  </h2>
-  <p>
-    {count === 1 ? "It keeps" : "They keep"} the old login and may save it back when it refreshes.
-    Closing them first is safest.
-  </p>
-  <div class="buttons">
-    <button class="secondary" onclick={oncancel}>Cancel</button>
-    <button class="primary" onclick={onconfirm}>Continue anyway</button>
+<div class="veil">
+  <div class="card parchment" role="alertdialog" aria-modal="true" aria-labelledby="sessions-title">
+    <h2 id="sessions-title" class="display">Hold your horses</h2>
+    <p>
+      {count} Claude Code {count === 1 ? "session is" : "sessions are"} still riding.
+      {count === 1 ? "It keeps" : "They keep"} the old login and may save it back when it refreshes.
+    </p>
+    <p class="typewriter note">Closing them first is safest.</p>
+    <div class="row">
+      <button class="stamp-button quiet" onclick={oncancel}>Wait</button>
+      <button class="stamp-button" onclick={onconfirm}>Ride anyway</button>
+    </div>
   </div>
 </div>
 
 <style>
-  .question {
+  .veil {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: grid;
+    place-items: center;
+    background: rgba(20, 12, 8, 0.6);
+    animation: fade 160ms ease;
+  }
+
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+
+  .card {
+    width: 260px;
+    padding: 16px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 12px;
-    border-radius: var(--radius);
-    border: 1px solid var(--orange);
-    background: var(--leather-raised);
+    gap: 9px;
+    text-align: center;
   }
 
   h2 {
     margin: 0;
-    font-size: 14px;
+    font-size: 19px;
+    color: var(--brick);
   }
 
   p {
     margin: 0;
   }
 
-  .buttons {
+  .note {
+    font-size: 11px;
+    color: var(--ink-faded);
+  }
+
+  .row {
     display: flex;
-    justify-content: flex-end;
-    gap: 6px;
+    justify-content: center;
+    gap: 8px;
   }
 </style>

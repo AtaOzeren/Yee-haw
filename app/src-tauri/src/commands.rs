@@ -7,7 +7,7 @@ use tauri::{AppHandle, Manager};
 use yeehaw_core::{
     AccountManager, AccountSummary, Destination, Error, OwnerQuestion, SessionPolicy,
     SetupQuestions, SetupState, SwitchOutcome, SwitchRequest,
-    accounts::{AccountId, AccountRequest, DisplayName},
+    accounts::{AccountId, AccountRequest, Avatar, AvatarColor, AvatarIcon, DisplayName},
     legacy::LegacySetup,
 };
 
@@ -38,6 +38,8 @@ pub enum PanelState {
 pub struct AccountView {
     name: String,
     command: String,
+    icon: AvatarIcon,
+    color: AvatarColor,
     active: bool,
     claude_code_email: Option<String>,
     has_desktop_data: bool,
@@ -48,6 +50,8 @@ impl From<AccountSummary> for AccountView {
         Self {
             name: summary.account.name.to_string(),
             command: summary.account.command.to_string(),
+            icon: summary.account.avatar.icon,
+            color: summary.account.avatar.color,
             active: summary.active,
             claude_code_email: summary.claude_code_email,
             has_desktop_data: summary.has_desktop_data,
@@ -245,6 +249,27 @@ pub async fn rename_account(app: AppHandle, rename: Rename) -> CommandResult<()>
     .await
 }
 
+/// An account and the icon and color for its poster.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AvatarChoice {
+    command: String,
+    icon: AvatarIcon,
+    color: AvatarColor,
+}
+
+#[tauri::command]
+pub async fn set_avatar(app: AppHandle, choice: AvatarChoice) -> CommandResult<()> {
+    let avatar = Avatar {
+        icon: choice.icon,
+        color: choice.color,
+    };
+    run(app, move |manager| {
+        manager.set_avatar(&choice.command, avatar).map(|_| ())
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn remove_account(app: AppHandle, command: String) -> CommandResult<()> {
     changing(app, move |manager| manager.remove(&command).map(|_| ())).await
@@ -383,6 +408,16 @@ mod tests {
             (rename.command.as_str(), rename.name.as_str()),
             ("ata", "Work")
         );
+    }
+
+    #[test]
+    fn avatar_choice_matches_the_typescript_call() {
+        let choice: AvatarChoice = serde_json::from_value(
+            json!({"command": "ata", "icon": "wagon-wheel", "color": "sage"}),
+        )
+        .unwrap();
+        assert_eq!(choice.icon, AvatarIcon::WagonWheel);
+        assert_eq!(choice.color, AvatarColor::Sage);
     }
 
     #[test]

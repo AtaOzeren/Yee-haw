@@ -205,13 +205,21 @@ Yee-haw cannot speed up; the goal is to add nothing measurable on top.
 
 - **Palette**: Claude-style orange `#D97757` as the accent, saddle brown
   `#6B3E26`, dark leather `#2B1B12`, parchment `#F4E9D8`, dusty sand `#E3CFA8`.
-- **Type**: a western display face for headings (an OFL font such as Rye,
-  bundled locally, never fetched), a readable sans for everything else.
-- **Accounts** as "Wanted" posters: name, color, avatar, "Active" sheriff star.
+- **Board**: the panel is a notice board of weathered planks; textures are SVG
+  filters, not image files.
+- **Type**: Rye (woodtype) for headings, Bitter (slab serif) for text,
+  Courier Prime (typewriter) for emails, commands and status lines. All OFL,
+  bundled through npm (`@fontsource`), never fetched at runtime.
+- **Accounts** as "Wanted" posters in two columns: name, Claude Code email, and
+  one of Yee-haw's own icons (hat, boot, cactus, horseshoe, wagon wheel) in one
+  of six colors, chosen per account. The active poster carries a "★ Ridin'"
+  stamp.
 - **Copy**: "Howdy, ata!", "Saddling up…", "Ridin' out as ahmet",
   "New rider in town" (add), "Run 'em out of town" (remove).
-- **Motion and sound**: dust puff on switch, spur jingle (toggle in settings);
-  `prefers-reduced-motion` disables animation.
+- **Motion**: posters are pinned up one after another when the panel opens,
+  a tumbleweed rolls along the bottom while a request runs, and a switch
+  stamps the star onto the new poster in a puff of dust.
+  `prefers-reduced-motion` turns all of it off. No sound.
 - **Icons**: our own hat / sheriff star. No Claude or Anthropic logo, and the
   README and About screen say the app is not affiliated with Anthropic.
 
@@ -252,8 +260,11 @@ Each phase ends with something usable.
   (or `fresh`, `legacy`, `sessions`, `failure`).
 
 **Phase 3 — Western theme**
-- Design tokens, fonts, poster cards, animation, sound, first-run
+- Design tokens, fonts, poster cards, animation, first-run
   "First ride" onboarding that runs the legacy import.
+- Status: done. Icons and colors are stored per account in `accounts.toml`
+  (older files get defaults); an About card carries the license and the
+  not-affiliated notice.
 
 **Phase 4 — macOS release**
 - Universal build (Apple Silicon + Intel), GitHub Releases, Homebrew tap,
@@ -292,7 +303,3 @@ Each phase ends with something usable.
 | Yee-haw is killed in the middle of a switch | The journal lives in memory, so nothing is undone automatically; the next switch refuses when folders are inconsistent. Later: a journal file checked at startup |
 | A Claude Code session refreshes its token during a switch the user allowed with `--yes` | The refreshed token can be lost or saved under the old account; that is why running sessions need confirmation |
 | Someone else's `yeehaw-claude-*` symlink points to a file named `yeehaw` | Yee-haw treats it as its own and may repoint or remove it |
-
-## Open decisions
-
-- Spur sound on or off by default.

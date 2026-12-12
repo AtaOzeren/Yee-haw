@@ -4,7 +4,7 @@
 
 use crate::{
     Error, Locations, Result,
-    accounts::{Account, AccountId, AccountRequest, DisplayName, Registry},
+    accounts::{Account, AccountId, AccountRequest, Avatar, DisplayName, Registry},
     binding::StorageBinding,
     claude_code::{self, ClaudeCodeTarget},
     commands::{CommandLinks, LinkReport},
@@ -207,6 +207,15 @@ impl AccountManager {
         let account = registry.rename(id, request)?;
         let links = self.save_and_sync(&registry)?;
         Ok(AccountChange { account, links })
+    }
+
+    pub fn set_avatar(&self, query: &str, avatar: Avatar) -> Result<Account> {
+        let _lock = self.lock()?;
+        let mut registry = self.load()?;
+        let id = registry.find(query)?.id;
+        let account = registry.set_avatar(id, avatar)?;
+        registry.save(&self.locations.registry_file())?;
+        Ok(account)
     }
 
     /// Moves the account's stored data to the Trash, forgets the account, and only then deletes
