@@ -1,20 +1,55 @@
-/* Design tokens; Phase 3 builds the full western look on top of these. */
+/* Yee-haw: a frontier notice board. Wanted posters on weathered planks, woodtype headings,
+   typewriter details, Claude-style orange as the ink that matters. */
+
+/* Latin and Latin Extended only: English text plus names in Turkish and other European languages. */
+@import "@fontsource/rye/latin-400.css";
+@import "@fontsource/rye/latin-ext-400.css";
+@import "@fontsource/bitter/latin-400.css";
+@import "@fontsource/bitter/latin-ext-400.css";
+@import "@fontsource/bitter/latin-700.css";
+@import "@fontsource/bitter/latin-ext-700.css";
+@import "@fontsource/courier-prime/latin-400.css";
+@import "@fontsource/courier-prime/latin-ext-400.css";
+@import "@fontsource/courier-prime/latin-700.css";
+@import "@fontsource/courier-prime/latin-ext-700.css";
+
 :root {
+  /* Palette */
   --orange: #d97757;
-  --orange-strong: #c15f3c;
+  --orange-deep: #b9573a;
   --saddle: #6b3e26;
   --leather: #2b1b12;
-  --leather-raised: #3a2519;
+  --leather-light: #3d2618;
+  --plank: #4a2e1d;
   --parchment: #f4e9d8;
+  --parchment-shade: #e3cfa8;
+  --ink: #2b1b12;
+  --ink-faded: #6f5340;
   --sand: #e3cfa8;
-  --muted: #b79f84;
-  --danger: #e5675c;
-  --radius: 10px;
+  --brick: #9a3324;
+
+  /* Account colors, dark enough to read on parchment */
+  --tint-orange: #c8653f;
+  --tint-turquoise: #2f7f7a;
+  --tint-brick: #9a3324;
+  --tint-sage: #5e7b40;
+  --tint-denim: #36506b;
+  --tint-mustard: #a8841f;
+
+  /* Type */
+  --font-display: "Rye", "Rockwell", serif;
+  --font-body: "Bitter", "Georgia", serif;
+  --font-type: "Courier Prime", "Courier New", monospace;
+
+  /* Textures, drawn by SVG filters: no image files */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.02 0.9' numOctaves='3' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 0.1 0 0 0 0 0.05 0 0 0 0 0.02 0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  --paper-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' seed='3'/%3E%3CfeColorMatrix values='0 0 0 0 0.42 0 0 0 0 0.24 0 0 0 0 0.15 0 0 0 0.22 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+
   --panel-radius: 14px;
 
-  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  font-family: var(--font-body);
   font-size: 13px;
-  line-height: 1.4;
+  line-height: 1.35;
   color: var(--parchment);
   -webkit-font-smoothing: antialiased;
   user-select: none;
@@ -46,59 +81,99 @@ button {
 
 button:disabled {
   cursor: default;
-  opacity: 0.5;
+  opacity: 0.55;
+}
+
+:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 2px;
+}
+
+/* A sheet of parchment: notices, questions, forms. */
+.parchment {
+  position: relative;
+  color: var(--ink);
+  background:
+    var(--paper-noise),
+    radial-gradient(ellipse at 50% 40%, var(--parchment) 55%, var(--parchment-shade) 100%);
+  box-shadow:
+    inset 0 0 14px rgba(107, 62, 38, 0.45),
+    0 3px 8px rgba(0, 0, 0, 0.45);
+  border-radius: 3px;
+}
+
+.display {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: 0.04em;
+}
+
+.typewriter {
+  font-family: var(--font-type);
 }
 
 input[type="text"] {
-  font: inherit;
-  color: var(--parchment);
-  background: var(--leather);
-  border: 1px solid var(--saddle);
-  border-radius: 7px;
-  padding: 6px 9px;
+  font-family: var(--font-type);
+  font-size: 13px;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.35);
+  border: none;
+  border-bottom: 2px solid var(--ink-faded);
+  border-radius: 0;
+  padding: 5px 4px;
   outline: none;
   user-select: text;
   -webkit-user-select: text;
 }
 
 input[type="text"]:focus {
-  border-color: var(--orange);
+  border-bottom-color: var(--orange-deep);
+  background: rgba(255, 255, 255, 0.55);
 }
 
 input[type="radio"],
 input[type="checkbox"] {
-  accent-color: var(--orange);
+  accent-color: var(--orange-deep);
 }
 
-.primary {
-  background: var(--orange);
-  color: var(--leather);
-  font-weight: 600;
-  border-radius: 7px;
+/* Buttons stamped in ink. */
+.stamp-button {
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   padding: 6px 12px;
-}
-
-.primary:hover:not(:disabled) {
-  background: var(--orange-strong);
+  border-radius: 3px;
   color: var(--parchment);
+  background: var(--orange-deep);
+  box-shadow:
+    inset 0 -2px 0 rgba(0, 0, 0, 0.25),
+    0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
-.secondary {
-  border: 1px solid var(--saddle);
-  border-radius: 7px;
-  padding: 5px 11px;
+.stamp-button:hover:not(:disabled) {
+  background: var(--orange);
 }
 
-.secondary:hover:not(:disabled) {
-  border-color: var(--sand);
+.stamp-button.quiet {
+  color: var(--ink);
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--ink-faded);
 }
 
-.muted {
-  color: var(--muted);
+.stamp-button.quiet:hover:not(:disabled) {
+  background: rgba(107, 62, 38, 0.12);
+}
+
+.stamp-button.danger {
+  background: var(--brick);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     animation: none !important;
     transition: none !important;
   }

@@ -3,9 +3,17 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
+export type IconName = "hat" | "boot" | "cactus" | "horseshoe" | "wagon-wheel";
+export type ColorName = "orange" | "turquoise" | "brick" | "sage" | "denim" | "mustard";
+
+export const ICONS: IconName[] = ["hat", "boot", "cactus", "horseshoe", "wagon-wheel"];
+export const COLORS: ColorName[] = ["orange", "turquoise", "brick", "sage", "denim", "mustard"];
+
 export interface Account {
   name: string;
   command: string;
+  icon: IconName;
+  color: ColorName;
   active: boolean;
   claudeCodeEmail: string | null;
   hasDesktopData: boolean;
@@ -43,6 +51,8 @@ export const api = {
   addAccount: (name: string) => invoke<void>("add_account", { name }),
   renameAccount: (command: string, name: string) =>
     invoke<void>("rename_account", { rename: { command, name } }),
+  setAvatar: (command: string, icon: IconName, color: ColorName) =>
+    invoke<void>("set_avatar", { choice: { command, icon, color } }),
   removeAccount: (command: string) => invoke<void>("remove_account", { command }),
   hidePanel: () => invoke<void>("hide_panel"),
   quit: () => invoke<void>("quit"),

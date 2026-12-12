@@ -30,49 +30,61 @@
   }
 </script>
 
-<form onsubmit={submit}>
-  <h2>Found your claude-switch accounts</h2>
+<form class="notice parchment" onsubmit={submit}>
+  <h2 class="display">First ride</h2>
   <p>
+    Found your claude-switch riders:
     {#if setup.active}
-      <strong>{setup.active}</strong> is in use;
+      <strong>{setup.active}</strong> is in the saddle,
     {/if}
     {setup.stored.join(", ")}
-    {setup.stored.length === 1 ? "is" : "are"} waiting. Nobody has to log in again.
+    {setup.stored.length === 1 ? "waits" : "wait"} by the stable. Nobody logs in again.
   </p>
 
   {#if setup.active === null}
     <label>
-      Name of the account logged in now
+      <span>Name of the account logged in now</span>
       <input type="text" maxlength="32" bind:value={activeName} use:focusOnMount />
     </label>
   {/if}
 
   {#if asksOwner}
     <fieldset>
-      <legend>Claude Code is logged in as {setup.claudeCodeEmail}. Whose login is it?</legend>
+      <legend>Claude Code is logged in as <span class="typewriter">{setup.claudeCodeEmail}</span>. Whose login is it?</legend>
       {#each names as name (name)}
         <label class="choice">
-          <input type="radio" name="owner" value={name} checked={name === chosenOwner} onchange={() => (owner = name)} />
-          {name}{name === active ? " (in use in Claude Desktop)" : ""}
+          <input
+            type="radio"
+            name="owner"
+            value={name}
+            checked={name === chosenOwner}
+            onchange={() => (owner = name)}
+          />
+          {name}{name === active ? " (in Claude Desktop now)" : ""}
         </label>
       {/each}
     </fieldset>
   {/if}
 
-  <p class="muted note">The old claude-switch script must not be used afterwards.</p>
-  <button type="submit" class="primary" disabled={disabled || !active}>Bring them in</button>
+  <p class="typewriter note">The old claude-switch script must not be used afterwards.</p>
+  <button type="submit" class="stamp-button" disabled={disabled || !active}>Bring 'em in</button>
 </form>
 
 <style>
-  form {
+  .notice {
     display: flex;
     flex-direction: column;
     gap: 10px;
+    padding: 16px 16px 14px;
+    margin: 6px 4px;
+    transform: rotate(0.5deg);
   }
 
   h2 {
     margin: 0;
-    font-size: 15px;
+    font-size: 22px;
+    color: var(--brick);
+    text-align: center;
   }
 
   p {
@@ -88,8 +100,8 @@
   fieldset {
     margin: 0;
     padding: 8px 10px;
-    border: 1px solid var(--saddle);
-    border-radius: var(--radius);
+    border: 1.5px solid rgba(107, 62, 38, 0.45);
+    border-radius: 3px;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -106,6 +118,11 @@
   }
 
   .note {
-    font-size: 11.5px;
+    font-size: 11px;
+    color: var(--ink-faded);
+  }
+
+  .stamp-button {
+    align-self: center;
   }
 </style>
