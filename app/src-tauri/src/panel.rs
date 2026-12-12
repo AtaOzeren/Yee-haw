@@ -1,5 +1,6 @@
 //! The panel window under the tray icon: it opens on a click and closes when it loses focus.
 
+use crate::{events::SHOWN, report};
 use std::{
     sync::Mutex,
     time::{Duration, Instant},
@@ -8,7 +9,6 @@ use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent};
 use tauri_plugin_positioner::{Position, WindowExt};
 
 pub const PANEL: &str = "panel";
-pub const PANEL_OPENED: &str = "panel-opened";
 
 /// Clicking the tray icon while the panel is open first takes focus away from the panel, which
 /// hides it; the click itself must then not open it again.
@@ -57,10 +57,7 @@ pub fn show(app: &AppHandle) {
     }
     report(window.show(), "showing the panel");
     report(window.set_focus(), "focusing the panel");
-    report(
-        app.emit_to(PANEL, PANEL_OPENED, ()),
-        "telling the panel it opened",
-    );
+    report(app.emit_to(PANEL, SHOWN, ()), "telling the panel it opened");
 }
 
 pub fn hide(app: &AppHandle) {
@@ -73,12 +70,5 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if window.label() == PANEL && matches!(event, WindowEvent::Focused(false)) {
         window.state::<PanelVisibility>().record_blur();
         report(window.hide(), "hiding the panel");
-    }
-}
-
-/// Window operations happen in event handlers that have nobody to return an error to.
-fn report(outcome: tauri::Result<()>, action: &str) {
-    if let Err(error) = outcome {
-        eprintln!("Yee-haw: {action} failed: {error}");
     }
 }

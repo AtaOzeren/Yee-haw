@@ -63,10 +63,13 @@ export const api = {
   quit: () => invoke<void>("quit"),
 };
 
-/** The panel was opened, or accounts changed elsewhere (for example in the terminal). */
+/** The board shown in the app window, or in the panel under the menu bar icon. */
+export type BoardMode = "window" | "panel";
+
+/** The window was shown, or accounts changed elsewhere (for example in the terminal). */
 export async function onRefreshNeeded(callback: () => void): Promise<UnlistenFn> {
   const unlisteners = await Promise.all([
-    listen("panel-opened", callback),
+    listen("shown", callback),
     listen("accounts-changed", callback),
   ]);
   return () => unlisteners.forEach((unlisten) => unlisten());

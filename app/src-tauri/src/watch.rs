@@ -1,12 +1,11 @@
-//! Follows `accounts.toml`, so a switch made in the terminal shows up in the menu bar at once.
+//! Follows `accounts.toml`, so a switch made in the terminal shows up in the menu bar and the
+//! open windows at once.
 //! The operating system reports changes; nothing is polled.
 
-use crate::{engine::Engine, panel::PANEL, tray};
+use crate::{engine::Engine, events::ACCOUNTS_CHANGED, tray};
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use std::{error::Error, fs::DirBuilder, sync::Mutex};
 use tauri::{AppHandle, Emitter, Manager};
-
-pub const ACCOUNTS_CHANGED: &str = "accounts-changed";
 
 /// Kept in the app state so watching lasts as long as the app.
 struct AccountsWatcher {
@@ -27,8 +26,10 @@ pub fn start(app: &AppHandle) -> Result<(), Box<dyn Error>> {
                     .any(|path| path.file_name() == registry_name.as_deref()) =>
             {
                 tray::refresh(&handle);
-                if let Err(error) = handle.emit_to(PANEL, ACCOUNTS_CHANGED, ()) {
-                    eprintln!("Yee-haw: telling the panel about changed accounts failed: {error}");
+                if let Err(error) = handle.emit(ACCOUNTS_CHANGED, ()) {
+                    eprintln!(
+                        "Yee-haw: telling the windows about changed accounts failed: {error}"
+                    );
                 }
             }
             Ok(_) => {}

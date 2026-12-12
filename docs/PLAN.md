@@ -11,7 +11,7 @@ Desktop data folder on macOS.
 |---|---|
 | What gets switched | Claude Desktop **and** Claude Code, together |
 | Platforms | macOS first, then Windows, then Linux (code is cross-platform from day one) |
-| Main interface | Menu bar / tray panel; the same engine is also a CLI |
+| Main interface | An app window, plus a menu bar panel for quick switches; the same engine is also a CLI |
 | Stack | Rust core + CLI, Tauri v2 tray app |
 | Tray click | Themed panel; right click opens a plain native menu |
 | Theme | Full western, Claude-style orange |
@@ -259,7 +259,13 @@ Each phase ends with something usable.
   commands point to the `yeehaw` next to the app when bundled, otherwise to
   `~/.local/bin/yeehaw`. The panel can be designed in a plain browser with
   sample data: `npm --prefix app run dev`, then `http://localhost:1420/?state=ready`
-  (or `fresh`, `legacy`, `sessions`, `failure`).
+  (or `fresh`, `legacy`, `sessions`, `failure`; add `&window=main` for the app
+  window).
+- Since then, Yee-haw also opens as a regular app window: clicking it in
+  Finder, Launchpad or the Dock shows the same board, larger. The Dock icon is
+  there while the window is open; closing the window leaves Yee-haw in the
+  menu bar, and only Quit ends it. Launched at login, it starts quietly in the
+  menu bar.
 
 **Phase 3 — Western theme**
 - Design tokens, fonts, poster cards, animation, first-run

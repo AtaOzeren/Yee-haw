@@ -1,13 +1,16 @@
-// Sample answers for the Rust commands, so the panel can be designed in a plain browser:
-// `npm run dev`, then open http://localhost:1420/?state=ready (or fresh, legacy, sessions, failure).
+// Sample answers for the Rust commands, so the board can be designed in a plain browser:
+// `npm run dev`, then open http://localhost:1420/?state=ready (or fresh, legacy, sessions, failure);
+// add &window=main for the app window instead of the menu bar panel.
 // Only loaded in development outside Tauri; production builds leave it out.
 
-import { mockIPC } from "@tauri-apps/api/mocks";
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { Account, AccountEdit, PanelState } from "./api";
 
 const SWITCH_DELAY_MS = 1200;
 
-export function installPreviewMocks(state: string | null): void {
+export function installPreviewMocks(query: URLSearchParams): void {
+  let state = query.get("state");
+  mockWindows(query.get("window") ?? "panel");
   let accounts: Account[] = [
     {
       name: "ata",

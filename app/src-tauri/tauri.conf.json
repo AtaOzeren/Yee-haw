@@ -13,6 +13,20 @@
     "macOSPrivateApi": true,
     "windows": [
       {
+        "label": "main",
+        "title": "Yee-haw",
+        "url": "index.html",
+        "width": 700,
+        "height": 600,
+        "minWidth": 380,
+        "minHeight": 480,
+        "visible": false,
+        "resizable": true,
+        "center": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
+      },
+      {
         "label": "panel",
         "title": "Yee-haw",
         "url": "index.html",
@@ -34,7 +48,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app"],
+    "targets": [
+      "app"
+    ],
     "category": "Utility",
     "shortDescription": "Switch Claude Desktop and Claude Code between accounts",
     "icon": [

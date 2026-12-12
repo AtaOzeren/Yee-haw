@@ -6,6 +6,7 @@
     asCommandError,
     onRefreshNeeded,
     type Account,
+    type BoardMode,
     type ColorName,
     type IconName,
     type PanelState,
@@ -19,6 +20,12 @@
   import PosterBoard from "./lib/PosterBoard.svelte";
   import SessionsQuestion from "./lib/SessionsQuestion.svelte";
   import Tumbleweed from "./lib/Tumbleweed.svelte";
+
+  interface Props {
+    mode: BoardMode;
+  }
+
+  let { mode }: Props = $props();
 
   /** How long the star stamp and dust play before the panel steps aside for Claude. */
   const STAMP_PAUSE_MS = 750;
@@ -86,7 +93,8 @@
           failure = `Ridin' as ${result.account}, but Claude Desktop did not start (${result.relaunchError}). Open it yourself.`;
           return;
         }
-        setTimeout(() => void api.hidePanel(), STAMP_PAUSE_MS);
+        // The panel steps aside for Claude; the app window stays where the user put it.
+        if (mode === "panel") setTimeout(() => void api.hidePanel(), STAMP_PAUSE_MS);
       },
     });
   }
@@ -114,7 +122,7 @@
     if (editing) editing = null;
     else if (showingAbout) showingAbout = false;
     else if (refused) refused = null;
-    else void api.hidePanel();
+    else if (mode === "panel") void api.hidePanel();
   }
 
   function onPanelEvent(): void {
@@ -133,14 +141,15 @@
 
 <svelte:window onkeydown={onEscape} />
 
-<main class="panel">
-  <header>
-    <span class="brand">
+<main class="board-frame" class:window={mode === "window"}>
+  <!-- In the app window the header doubles as the title bar: drag it to move the window. -->
+  <header data-tauri-drag-region>
+    <span class="brand" data-tauri-drag-region>
       <span class="hat" aria-hidden="true"><AvatarIcon icon="hat" size={24} /></span>
       <span class="display title">Yee-haw</span>
     </span>
     {#if activeName}
-      <span class="riding typewriter">Ridin' as <strong>{activeName}</strong></span>
+      <span class="riding typewriter" data-tauri-drag-region>Ridin' as <strong>{activeName}</strong></span>
     {/if}
   </header>
 
@@ -217,7 +226,7 @@
 </main>
 
 <style>
-  .panel {
+  .board-frame {
     position: relative;
     box-sizing: border-box;
     height: 100%;
@@ -236,6 +245,20 @@
         transparent 2.5px 85px
       ),
       linear-gradient(90deg, #4f311f, #45291a 30%, #533421 55%, #46291a 80%, #4d301e);
+  }
+
+  /* The app window has native corners, and its traffic lights sit over the header's left end. */
+  .window {
+    border: none;
+    border-radius: 0;
+  }
+
+  .window header {
+    padding: 14px 18px 12px 84px;
+  }
+
+  .window .board {
+    padding: 22px 24px 26px;
   }
 
   header {

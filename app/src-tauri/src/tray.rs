@@ -1,4 +1,4 @@
-use crate::{engine::Engine, panel};
+use crate::{engine::Engine, main_window, panel};
 use tauri::{
     AppHandle, Manager,
     image::Image,
@@ -11,7 +11,7 @@ const TRAY_ID: &str = "main";
 const MENU_OPEN: &str = "open";
 const MENU_QUIT: &str = "quit";
 
-/// Left click opens the panel; right click shows a plain menu.
+/// Left click opens the quick-switch panel; right click shows a plain menu.
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, MENU_OPEN, "Open Yee-haw", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, MENU_QUIT, "Quit Yee-haw", true, None::<&str>)?;
@@ -21,7 +21,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
-            MENU_OPEN => panel::show(app),
+            MENU_OPEN => main_window::show(app),
             MENU_QUIT => app.exit(0),
             _ => {}
         })
