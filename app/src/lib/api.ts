@@ -33,6 +33,14 @@ export interface ImportAnswers {
   sessions: Sessions;
 }
 
+/** A new name and look for the account whose command name is `command`. */
+export interface AccountEdit {
+  command: string;
+  name: string;
+  icon: IconName;
+  color: ColorName;
+}
+
 export interface SwitchResult {
   account: string;
   relaunchError: string | null;
@@ -49,10 +57,7 @@ export const api = {
   switchAccount: (command: string, sessions: Sessions) =>
     invoke<SwitchResult>("switch_account", { choice: { command, sessions } }),
   addAccount: (name: string) => invoke<void>("add_account", { name }),
-  renameAccount: (command: string, name: string) =>
-    invoke<void>("rename_account", { rename: { command, name } }),
-  setAvatar: (command: string, icon: IconName, color: ColorName) =>
-    invoke<void>("set_avatar", { choice: { command, icon, color } }),
+  editAccount: (edit: AccountEdit) => invoke<void>("edit_account", { edit }),
   removeAccount: (command: string) => invoke<void>("remove_account", { command }),
   hidePanel: () => invoke<void>("hide_panel"),
   quit: () => invoke<void>("quit"),

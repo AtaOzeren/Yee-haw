@@ -10,8 +10,7 @@
     stampedCommand: string | null;
     onswitch: (account: Account) => void;
     onadd: (name: string) => void;
-    onrename: (account: Account, name: string) => void;
-    onchangelook: (account: Account) => void;
+    onedit: (account: Account) => void;
     onremove: (account: Account) => void;
   }
 
@@ -21,8 +20,7 @@
     stampedCommand,
     onswitch,
     onadd,
-    onrename,
-    onchangelook,
+    onedit,
     onremove,
   }: Props = $props();
 </script>
@@ -35,8 +33,7 @@
       {disabled}
       stamped={account.command === stampedCommand}
       {onswitch}
-      {onrename}
-      {onchangelook}
+      {onedit}
       {onremove}
     />
   {/each}

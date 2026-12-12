@@ -3,7 +3,7 @@
 // Only loaded in development outside Tauri; production builds leave it out.
 
 import { mockIPC } from "@tauri-apps/api/mocks";
-import type { Account, PanelState } from "./api";
+import type { Account, AccountEdit, PanelState } from "./api";
 
 const SWITCH_DELAY_MS = 1200;
 
@@ -93,20 +93,17 @@ export function installPreviewMocks(state: string | null): void {
           ];
           return null;
         }
-        case "rename_account": {
-          const rename = args.rename as { command: string; name: string };
+        case "edit_account": {
+          const edit = args.edit as AccountEdit;
           accounts = accounts.map((account) =>
-            account.command === rename.command
-              ? { ...account, name: rename.name, command: toCommand(rename.name) }
-              : account,
-          );
-          return null;
-        }
-        case "set_avatar": {
-          const choice = args.choice as Pick<Account, "command" | "icon" | "color">;
-          accounts = accounts.map((account) =>
-            account.command === choice.command
-              ? { ...account, icon: choice.icon, color: choice.color }
+            account.command === edit.command
+              ? {
+                  ...account,
+                  name: edit.name,
+                  command: edit.name === account.name ? account.command : toCommand(edit.name),
+                  icon: edit.icon,
+                  color: edit.color,
+                }
               : account,
           );
           return null;

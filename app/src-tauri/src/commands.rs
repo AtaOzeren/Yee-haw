@@ -5,7 +5,7 @@ use crate::{engine::Engine, panel, tray};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use yeehaw_core::{
-    AccountManager, AccountSummary, Destination, Error, OwnerQuestion, SessionPolicy,
+    AccountEdit, AccountManager, AccountSummary, Destination, Error, OwnerQuestion, SessionPolicy,
     SetupQuestions, SetupState, SwitchOutcome, SwitchRequest,
     accounts::{AccountId, AccountRequest, Avatar, AvatarColor, AvatarIcon, DisplayName},
     legacy::LegacySetup,
@@ -232,40 +232,27 @@ pub async fn add_account(app: AppHandle, name: String) -> CommandResult<()> {
     changing(app, move |manager| manager.add(request).map(|_| ())).await
 }
 
-/// An account and its new name.
+/// An account's new name and look, from the panel's edit dialog.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Rename {
+pub struct Edit {
     command: String,
     name: String,
-}
-
-#[tauri::command]
-pub async fn rename_account(app: AppHandle, rename: Rename) -> CommandResult<()> {
-    let request = AccountRequest::named(DisplayName::parse(&rename.name)?);
-    changing(app, move |manager| {
-        manager.rename(&rename.command, request).map(|_| ())
-    })
-    .await
-}
-
-/// An account and the icon and color for its poster.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AvatarChoice {
-    command: String,
     icon: AvatarIcon,
     color: AvatarColor,
 }
 
 #[tauri::command]
-pub async fn set_avatar(app: AppHandle, choice: AvatarChoice) -> CommandResult<()> {
-    let avatar = Avatar {
-        icon: choice.icon,
-        color: choice.color,
+pub async fn edit_account(app: AppHandle, edit: Edit) -> CommandResult<()> {
+    let change = AccountEdit {
+        request: AccountRequest::named(DisplayName::parse(&edit.name)?),
+        avatar: Avatar {
+            icon: edit.icon,
+            color: edit.color,
+        },
     };
-    run(app, move |manager| {
-        manager.set_avatar(&choice.command, avatar).map(|_| ())
+    changing(app, move |manager| {
+        manager.edit(&edit.command, change).map(|_| ())
     })
     .await
 }
@@ -397,27 +384,25 @@ mod tests {
     }
 
     #[test]
-    fn switch_and_rename_arguments_match_the_typescript_calls() {
+    fn switch_arguments_match_the_typescript_call() {
         let choice: SwitchChoice =
             serde_json::from_value(json!({"command": "ahmet", "sessions": "refuse"})).unwrap();
         assert_eq!(choice.command, "ahmet");
         assert!(matches!(choice.sessions, Sessions::Refuse));
-        let rename: Rename =
-            serde_json::from_value(json!({"command": "ata", "name": "Work"})).unwrap();
-        assert_eq!(
-            (rename.command.as_str(), rename.name.as_str()),
-            ("ata", "Work")
-        );
     }
 
     #[test]
-    fn avatar_choice_matches_the_typescript_call() {
-        let choice: AvatarChoice = serde_json::from_value(
-            json!({"command": "ata", "icon": "wagon-wheel", "color": "sage"}),
+    fn edit_matches_the_typescript_call() {
+        let edit: Edit = serde_json::from_value(
+            json!({"command": "ata", "name": "Ata Bey", "icon": "wagon-wheel", "color": "sage"}),
         )
         .unwrap();
-        assert_eq!(choice.icon, AvatarIcon::WagonWheel);
-        assert_eq!(choice.color, AvatarColor::Sage);
+        assert_eq!(
+            (edit.command.as_str(), edit.name.as_str()),
+            ("ata", "Ata Bey")
+        );
+        assert_eq!(edit.icon, AvatarIcon::WagonWheel);
+        assert_eq!(edit.color, AvatarColor::Sage);
     }
 
     #[test]

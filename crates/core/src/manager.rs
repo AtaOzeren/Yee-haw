@@ -76,6 +76,13 @@ pub struct AccountChange {
     pub links: LinkReport,
 }
 
+/// A new name and look for an account, saved together.
+#[derive(Debug, Clone)]
+pub struct AccountEdit {
+    pub request: AccountRequest,
+    pub avatar: Avatar,
+}
+
 #[derive(Debug)]
 pub struct RemovedAccount {
     pub account: Account,
@@ -209,13 +216,18 @@ impl AccountManager {
         Ok(AccountChange { account, links })
     }
 
-    pub fn set_avatar(&self, query: &str, avatar: Avatar) -> Result<Account> {
+    /// Renames the account and changes its look in one save. An unchanged name is left alone,
+    /// so a command name chosen with `--command` survives a change of look.
+    pub fn edit(&self, query: &str, edit: AccountEdit) -> Result<AccountChange> {
         let _lock = self.lock()?;
         let mut registry = self.load()?;
-        let id = registry.find(query)?.id;
-        let account = registry.set_avatar(id, avatar)?;
-        registry.save(&self.locations.registry_file())?;
-        Ok(account)
+        let current = registry.find(query)?.clone();
+        if current.name != edit.request.name {
+            registry.rename(current.id, edit.request)?;
+        }
+        let account = registry.set_avatar(current.id, edit.avatar)?;
+        let links = self.save_and_sync(&registry)?;
+        Ok(AccountChange { account, links })
     }
 
     /// Moves the account's stored data to the Trash, forgets the account, and only then deletes

@@ -1,8 +1,7 @@
 <script lang="ts">
   import type { Account } from "./api";
   import AvatarIcon from "./AvatarIcon.svelte";
-  import { focusOnMount } from "./focus";
-  import { tiltOf, tintOf } from "./looks";
+  import { tiltOf, tintOf, tornEdge } from "./looks";
 
   interface Props {
     account: Account;
@@ -12,17 +11,14 @@
     /** Just switched to: the star is stamped on and dust flies. */
     stamped: boolean;
     onswitch: (account: Account) => void;
-    onrename: (account: Account, name: string) => void;
-    onchangelook: (account: Account) => void;
+    onedit: (account: Account) => void;
     onremove: (account: Account) => void;
   }
 
-  let { account, order, disabled, stamped, onswitch, onrename, onchangelook, onremove }: Props =
-    $props();
+  let { account, order, disabled, stamped, onswitch, onedit, onremove }: Props = $props();
 
-  type Mode = "view" | "menu" | "renaming" | "confirmingRemoval";
+  type Mode = "view" | "menu" | "confirmingRemoval";
   let mode = $state<Mode>("view");
-  let newName = $state("");
 
   const detail = $derived(
     !account.active && !account.hasDesktopData
@@ -30,19 +26,7 @@
       : (account.claudeCodeEmail ?? "Claude Code: not logged in"),
   );
 
-  function startRenaming(): void {
-    newName = account.name;
-    mode = "renaming";
-  }
-
-  function submitRename(event: SubmitEvent): void {
-    event.preventDefault();
-    const name = newName.trim();
-    mode = "view";
-    if (name && name !== account.name) onrename(account, name);
-  }
-
-  /** Escape backs out of this poster's menu or form instead of closing the panel. */
+  /** Escape backs out of this poster's menu or question instead of closing the panel. */
   function backOutOnEscape(event: KeyboardEvent): void {
     if (event.key === "Escape" && mode !== "view") {
       event.stopPropagation();
@@ -52,131 +36,108 @@
 </script>
 
 <li
-  class="poster parchment"
+  class="poster"
   class:active={account.active}
   class:stamped
   style:--tilt="{tiltOf(account.command)}deg"
   style:--order={order}
   style:--tint={tintOf(account.color)}
 >
-  <span class="nail" aria-hidden="true"></span>
+  <div class="paper torn-paper" style:clip-path={tornEdge(account.command)}>
+    {#if mode === "confirmingRemoval"}
+      <div class="question">
+        <span class="wanted display">Run 'em out?</span>
+        <p><strong>{account.name}</strong> leaves town. Its data goes to the Trash.</p>
+        <div class="row">
+          <button
+            class="stamp-button quiet"
+            onkeydown={backOutOnEscape}
+            onclick={() => (mode = "view")}>Back</button
+          >
+          <button
+            class="stamp-button danger"
+            {disabled}
+            onkeydown={backOutOnEscape}
+            onclick={() => {
+              mode = "view";
+              onremove(account);
+            }}>Remove</button
+          >
+        </div>
+      </div>
+    {:else}
+      <button
+        class="face"
+        disabled={disabled || account.active}
+        aria-current={account.active ? "true" : undefined}
+        title={account.active ? `${account.name} is in the saddle` : `Ride as ${account.name}`}
+        onclick={() => onswitch(account)}
+      >
+        <span class="wanted display">Wanted</span>
+        <span class="portrait"><AvatarIcon icon={account.icon} size={38} /></span>
+        <span class="name display">{account.name}</span>
+        <span class="detail typewriter" title={detail}>{detail}</span>
+        <span class="reward typewriter">{account.active ? " " : "Reward: one click"}</span>
+      </button>
+      {#if account.active}
+        <span class="stamp display" aria-hidden="true">★ Ridin'</span>
+      {/if}
+    {/if}
+  </div>
 
-  {#if mode === "renaming"}
-    <form class="form" onsubmit={submitRename}>
-      <span class="wanted display">Rename</span>
-      <input
-        type="text"
-        aria-label="New name for {account.name}"
-        maxlength="32"
-        bind:value={newName}
-        onkeydown={backOutOnEscape}
-        use:focusOnMount
-      />
-      <div class="row">
-        <button
-          type="button"
-          class="stamp-button quiet"
-          onkeydown={backOutOnEscape}
-          onclick={() => (mode = "view")}>Back</button
-        >
-        <button
-          type="submit"
-          class="stamp-button"
-          disabled={!newName.trim()}
-          onkeydown={backOutOnEscape}>Save</button
-        >
-      </div>
-    </form>
-  {:else if mode === "confirmingRemoval"}
-    <div class="form">
-      <span class="wanted display">Run 'em out?</span>
-      <p><strong>{account.name}</strong> leaves town. Its data goes to the Trash.</p>
-      <div class="row">
-        <button
-          class="stamp-button quiet"
-          onkeydown={backOutOnEscape}
-          onclick={() => (mode = "view")}>Back</button
-        >
-        <button
-          class="stamp-button danger"
-          {disabled}
-          onkeydown={backOutOnEscape}
-          onclick={() => {
-            mode = "view";
-            onremove(account);
-          }}>Remove</button
-        >
-      </div>
-    </div>
-  {:else}
-    <button
-      class="face"
-      disabled={disabled || account.active}
-      aria-current={account.active ? "true" : undefined}
-      title={account.active ? `${account.name} is in the saddle` : `Ride as ${account.name}`}
-      onclick={() => onswitch(account)}
-    >
-      <span class="wanted display">Wanted</span>
-      <span class="portrait"><AvatarIcon icon={account.icon} size={38} /></span>
-      <span class="name display">{account.name}</span>
-      <span class="detail typewriter" title={detail}>{detail}</span>
-      <span class="reward typewriter">{account.active ? " " : "Reward: one click"}</span>
-    </button>
-    {#if account.active}
-      <span class="stamp display" aria-hidden="true">★ Ridin'</span>
-    {/if}
-    {#if stamped}
-      <span class="dust" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-    {/if}
+  <span class="nail" aria-hidden="true"></span>
+  {#if stamped}
+    <span class="dust" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+  {/if}
+
+  {#if mode !== "confirmingRemoval"}
     <button
       class="menu-button"
       aria-label="Options for {account.name}"
       aria-expanded={mode === "menu"}
       {disabled}
+      onkeydown={backOutOnEscape}
       onclick={() => (mode = mode === "menu" ? "view" : "menu")}>⋯</button
     >
-    {#if mode === "menu"}
-      <div class="menu" role="menu" tabindex="-1" onkeydown={backOutOnEscape}>
-        <button role="menuitem" onclick={startRenaming}>Rename</button>
-        <button
-          role="menuitem"
-          onclick={() => {
-            mode = "view";
-            onchangelook(account);
-          }}>Change look</button
-        >
-        {#if !account.active}
-          <button role="menuitem" onclick={() => (mode = "confirmingRemoval")}>Remove</button>
-        {/if}
-      </div>
-    {/if}
+  {/if}
+  {#if mode === "menu"}
+    <div class="menu" role="menu" tabindex="-1" onkeydown={backOutOnEscape}>
+      <button
+        role="menuitem"
+        onclick={() => {
+          mode = "view";
+          onedit(account);
+        }}>Edit</button
+      >
+      {#if !account.active}
+        <button role="menuitem" onclick={() => (mode = "confirmingRemoval")}>Remove</button>
+      {/if}
+    </div>
   {/if}
 </li>
 
 <style>
+  /* The poster's shadow is a filter, so it follows the torn edge instead of the box. */
   .poster {
     position: relative;
     height: 178px;
     transform: rotate(var(--tilt));
+    filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.55));
     transition:
       transform 160ms ease,
-      box-shadow 160ms ease;
+      filter 160ms ease;
     animation: pin-up 420ms cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards;
     animation-delay: calc(var(--order) * 55ms);
   }
 
   .poster:hover:not(.active) {
     transform: rotate(0deg) translateY(-3px);
-    box-shadow:
-      inset 0 0 14px rgba(107, 62, 38, 0.45),
-      0 8px 14px rgba(0, 0, 0, 0.5);
+    filter: drop-shadow(0 8px 6px rgba(0, 0, 0, 0.55));
   }
 
   .poster.active {
-    box-shadow:
-      inset 0 0 14px rgba(107, 62, 38, 0.45),
-      0 0 0 2px var(--orange),
-      0 4px 12px rgba(217, 119, 87, 0.35);
+    filter: drop-shadow(0 0 1px var(--orange)) drop-shadow(0 0 1.5px var(--orange))
+      drop-shadow(0 4px 6px rgba(0, 0, 0, 0.5));
   }
 
   @keyframes pin-up {
@@ -186,9 +147,14 @@
     }
   }
 
+  .paper {
+    position: relative;
+    height: 100%;
+  }
+
   .nail {
     position: absolute;
-    top: 5px;
+    top: 6px;
     left: 50%;
     width: 7px;
     height: 7px;
@@ -196,7 +162,7 @@
     border-radius: 50%;
     background: radial-gradient(circle at 35% 30%, #d9cbb4, #6d6153 60%, #3b3229);
     box-shadow: 0 1px 1px rgba(0, 0, 0, 0.6);
-    z-index: 1;
+    pointer-events: none;
   }
 
   .face {
@@ -205,7 +171,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 14px 10px 8px;
+    padding: 15px 11px 9px;
     box-sizing: border-box;
     color: var(--ink);
     text-align: center;
@@ -269,7 +235,7 @@
   /* Sits where the reward line is on the other posters. */
   .stamp {
     position: absolute;
-    bottom: 9px;
+    bottom: 10px;
     left: 50%;
     padding: 1px 8px 0;
     font-size: 13px;
@@ -351,8 +317,8 @@
 
   .menu-button {
     position: absolute;
-    top: 4px;
-    right: 5px;
+    top: 7px;
+    right: 8px;
     width: 22px;
     height: 20px;
     border-radius: 3px;
@@ -376,12 +342,12 @@
 
   .menu {
     position: absolute;
-    top: 26px;
-    right: 5px;
+    top: 29px;
+    right: 8px;
     z-index: 2;
     display: flex;
     flex-direction: column;
-    min-width: 108px;
+    min-width: 96px;
     padding: 4px;
     border-radius: 4px;
     background: var(--leather);
@@ -400,26 +366,20 @@
     background: var(--saddle);
   }
 
-  .form {
+  .question {
     height: 100%;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
     justify-content: center;
     gap: 9px;
-    padding: 14px 10px 10px;
+    padding: 14px 11px 10px;
     text-align: center;
   }
 
-  .form p {
+  .question p {
     margin: 0;
     font-size: 12px;
-  }
-
-  .form input {
-    width: 100%;
-    box-sizing: border-box;
-    text-align: center;
   }
 
   .row {

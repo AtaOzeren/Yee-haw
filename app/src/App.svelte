@@ -15,7 +15,7 @@
   import Footer from "./lib/Footer.svelte";
   import FreshSetup from "./lib/FreshSetup.svelte";
   import ImportSetup from "./lib/ImportSetup.svelte";
-  import LookPicker from "./lib/LookPicker.svelte";
+  import EditAccount from "./lib/EditAccount.svelte";
   import PosterBoard from "./lib/PosterBoard.svelte";
   import SessionsQuestion from "./lib/SessionsQuestion.svelte";
   import Tumbleweed from "./lib/Tumbleweed.svelte";
@@ -33,8 +33,10 @@
   let busy = $state<string | null>(null);
   let failure = $state<string | null>(null);
   let refused = $state<(Action & { count: number }) | null>(null);
-  /** The account whose poster look is being changed, and the look chosen so far. */
-  let restyling = $state<{ account: Account; icon: IconName; color: ColorName } | null>(null);
+  /** The account being edited, and the name and look chosen so far. */
+  let editing = $state<{ account: Account; name: string; icon: IconName; color: ColorName } | null>(
+    null,
+  );
   let showingAbout = $state(false);
   let stampedCommand = $state<string | null>(null);
   /** Changes each time the panel opens, so the posters are pinned up again. */
@@ -89,20 +91,27 @@
     });
   }
 
-  function saveLook(): void {
-    if (!restyling) return;
-    const { account, icon, color } = restyling;
-    restyling = null;
+  function startEditing(account: Account): void {
+    editing = { account, name: account.name, icon: account.icon, color: account.color };
+  }
+
+  function saveEdit(): void {
+    if (!editing) return;
+    const { account, icon, color } = editing;
+    const name = editing.name.trim();
+    editing = null;
+    const unchanged = name === account.name && icon === account.icon && color === account.color;
+    if (unchanged) return;
     void perform({
       label: "Repainting the poster…",
-      request: () => api.setAvatar(account.command, icon, color),
+      request: () => api.editAccount({ command: account.command, name, icon, color }),
     });
   }
 
   /** Escape closes whatever is on top: a dialog first, then the panel itself. */
   function onEscape(event: KeyboardEvent): void {
     if (event.key !== "Escape") return;
-    if (restyling) restyling = null;
+    if (editing) editing = null;
     else if (showingAbout) showingAbout = false;
     else if (refused) refused = null;
     else void api.hidePanel();
@@ -170,9 +179,7 @@
           {stampedCommand}
           onswitch={switchTo}
           onadd={(name) => perform({ label: "Posting a new bounty…", request: () => api.addAccount(name) })}
-          onrename={(account, name) =>
-            perform({ label: "Repainting the poster…", request: () => api.renameAccount(account.command, name) })}
-          onchangelook={(account) => (restyling = { account, icon: account.icon, color: account.color })}
+          onedit={startEditing}
           onremove={(account) =>
             perform({ label: "Running 'em out of town…", request: () => api.removeAccount(account.command) })}
         />
@@ -194,13 +201,14 @@
       oncancel={() => (refused = null)}
     />
   {/if}
-  {#if restyling}
-    <LookPicker
-      account={restyling.account}
-      bind:icon={restyling.icon}
-      bind:color={restyling.color}
-      onsave={saveLook}
-      oncancel={() => (restyling = null)}
+  {#if editing}
+    <EditAccount
+      account={editing.account}
+      bind:name={editing.name}
+      bind:icon={editing.icon}
+      bind:color={editing.color}
+      onsave={saveEdit}
+      oncancel={() => (editing = null)}
     />
   {/if}
   {#if showingAbout}

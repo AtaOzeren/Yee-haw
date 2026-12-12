@@ -536,17 +536,72 @@ mod managing_accounts {
     }
 
     #[test]
-    fn a_chosen_avatar_is_kept() {
+    fn edit_renames_and_changes_the_look_together() {
         let scenario = Scenario::new();
         scenario.init("ata");
-        let chosen = crate::accounts::Avatar::nth(9);
+        let look = crate::accounts::Avatar::nth(9);
 
-        scenario.manager.set_avatar("ata", chosen).unwrap();
+        let change = scenario
+            .manager
+            .edit(
+                "ata",
+                AccountEdit {
+                    request: request("Ata Bey"),
+                    avatar: look,
+                },
+            )
+            .unwrap();
 
-        assert_eq!(
-            scenario.manager.summaries().unwrap()[0].account.avatar,
-            chosen
+        assert_eq!(change.account.name.as_str(), "Ata Bey");
+        assert_eq!(change.account.avatar, look);
+        assert!(scenario.command_exists("ata-bey"));
+        assert!(!scenario.command_exists("ata"));
+    }
+
+    #[test]
+    fn editing_only_the_look_keeps_a_chosen_command() {
+        let scenario = Scenario::new();
+        scenario
+            .manager
+            .init(AccountRequest {
+                name: DisplayName::parse("ata").unwrap(),
+                command: Some(crate::accounts::CommandName::parse("boss").unwrap()),
+            })
+            .unwrap();
+        let look = crate::accounts::Avatar::nth(4);
+
+        let change = scenario
+            .manager
+            .edit(
+                "ata",
+                AccountEdit {
+                    request: request("ata"),
+                    avatar: look,
+                },
+            )
+            .unwrap();
+
+        assert_eq!(change.account.command.as_str(), "boss");
+        assert_eq!(change.account.avatar, look);
+    }
+
+    #[test]
+    fn a_failed_edit_changes_nothing() {
+        let scenario = Scenario::new();
+        scenario.init("ata");
+        scenario.add("ahmet");
+        let before = scenario.manager.summaries().unwrap()[0].account.clone();
+
+        let outcome = scenario.manager.edit(
+            "ata",
+            AccountEdit {
+                request: request("AHMET"),
+                avatar: crate::accounts::Avatar::nth(9),
+            },
         );
+
+        assert!(matches!(outcome, Err(Error::DuplicateName(_))));
+        assert_eq!(scenario.manager.summaries().unwrap()[0].account, before);
     }
 
     #[test]

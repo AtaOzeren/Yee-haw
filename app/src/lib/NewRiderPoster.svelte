@@ -1,5 +1,6 @@
 <script lang="ts">
   import { focusOnMount } from "./focus";
+  import { tornEdge } from "./looks";
 
   interface Props {
     order: number;
@@ -29,9 +30,9 @@
   }
 </script>
 
-<li class:adding class:parchment={adding} style:--order={order}>
+<li class:adding style:--order={order}>
   {#if adding}
-    <form onsubmit={submit}>
+    <form class="torn-paper" style:clip-path={tornEdge("new-rider")} onsubmit={submit}>
       <span class="title display">New rider</span>
       <input
         type="text"
@@ -70,7 +71,6 @@
 <style>
   li {
     height: 178px;
-    border-radius: 3px;
     animation: appear 420ms ease backwards;
     animation-delay: calc(var(--order) * 55ms);
   }
@@ -117,6 +117,10 @@
     margin: 0;
     font-size: 10px;
     opacity: 0.75;
+  }
+
+  .adding {
+    filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.55));
   }
 
   form {

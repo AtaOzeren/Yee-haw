@@ -24,7 +24,7 @@ mod test_support;
 pub use error::{Error, Result};
 pub use locations::{Environment, Locations};
 pub use manager::{
-    AccountChange, AccountManager, AccountSummary, Destination, DoctorReport, ImportReport,
-    OwnerQuestion, RemovedAccount, SessionPolicy, SetupQuestions, SetupState, SwitchOutcome,
-    SwitchRequest,
+    AccountChange, AccountEdit, AccountManager, AccountSummary, Destination, DoctorReport,
+    ImportReport, OwnerQuestion, RemovedAccount, SessionPolicy, SetupQuestions, SetupState,
+    SwitchOutcome, SwitchRequest,
 };
