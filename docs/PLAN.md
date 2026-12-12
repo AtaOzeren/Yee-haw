@@ -19,7 +19,7 @@ Desktop data folder on macOS.
 | MCP server logins (Claude Code) | Shared by all accounts; only the Claude login switches |
 | Desktop MCP list (`claude_desktop_config.json`) | Per account; a new account starts with a copy of the current one |
 | v1 extras | Add / rename / remove accounts, launch at login |
-| Distribution | Unsigned at first: GitHub Releases + Homebrew tap; signing decided later |
+| Distribution | Unsigned at first: GitHub Releases; Homebrew and signing decided later |
 | License | MIT |
 | Legacy setup | Imported automatically on first run, no re-login |
 | Claude Code running during a switch | Warn, let the user continue or cancel |
@@ -220,8 +220,10 @@ Yee-haw cannot speed up; the goal is to add nothing measurable on top.
   a tumbleweed rolls along the bottom while a request runs, and a switch
   stamps the star onto the new poster in a puff of dust.
   `prefers-reduced-motion` turns all of it off. No sound.
-- **Icons**: our own hat / sheriff star. No Claude or Anthropic logo, and the
-  README and About screen say the app is not affiliated with Anthropic.
+- **Icons**: the cowboy hat is the brand mark: the app icon is an orange hat
+  on weathered planks with a sheriff star on the hatband, the menu bar shows
+  the hat's silhouette. No Claude or Anthropic logo, and the README and About
+  screen say the app is not affiliated with Anthropic.
 
 ## Roadmap
 
@@ -267,8 +269,10 @@ Each phase ends with something usable.
   not-affiliated notice.
 
 **Phase 4 — macOS release**
-- Universal build (Apple Silicon + Intel), GitHub Releases, Homebrew tap,
-  README, MIT license, disclaimer, Gatekeeper note for unsigned builds.
+- Universal build (Apple Silicon + Intel), GitHub Releases, README,
+  disclaimer, Gatekeeper note for unsigned builds.
+- Status: postponed until the owner's own changes are in. The MIT `LICENSE`
+  file is added; Homebrew moved to Later.
 
 **Phase 5 — Windows**
 - `windows.rs`: `%APPDATA%\Claude`, process handling, Credential Manager,
@@ -280,8 +284,9 @@ Each phase ends with something usable.
   known), Secret Service, AppImage and .deb.
 
 **Later**
-- Code signing and notarization, auto-update, global hotkey,
-  running two accounts side by side (experimental).
+- Homebrew tap (`AtaOzeren/homebrew-yeehaw`), code signing and
+  notarization, auto-update, global hotkey, running two accounts side by side
+  (experimental).
 
 ## Testing
 
