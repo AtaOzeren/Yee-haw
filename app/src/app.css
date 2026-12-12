@@ -1,0 +1,105 @@
+/* Design tokens; Phase 3 builds the full western look on top of these. */
+:root {
+  --orange: #d97757;
+  --orange-strong: #c15f3c;
+  --saddle: #6b3e26;
+  --leather: #2b1b12;
+  --leather-raised: #3a2519;
+  --parchment: #f4e9d8;
+  --sand: #e3cfa8;
+  --muted: #b79f84;
+  --danger: #e5675c;
+  --radius: 10px;
+  --panel-radius: 14px;
+
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--parchment);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  /* The window is transparent; only the rounded panel is drawn. */
+  background: transparent;
+  overflow: hidden;
+}
+
+#app {
+  height: 100%;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+input[type="text"] {
+  font: inherit;
+  color: var(--parchment);
+  background: var(--leather);
+  border: 1px solid var(--saddle);
+  border-radius: 7px;
+  padding: 6px 9px;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+input[type="text"]:focus {
+  border-color: var(--orange);
+}
+
+input[type="radio"],
+input[type="checkbox"] {
+  accent-color: var(--orange);
+}
+
+.primary {
+  background: var(--orange);
+  color: var(--leather);
+  font-weight: 600;
+  border-radius: 7px;
+  padding: 6px 12px;
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--orange-strong);
+  color: var(--parchment);
+}
+
+.secondary {
+  border: 1px solid var(--saddle);
+  border-radius: 7px;
+  padding: 5px 11px;
+}
+
+.secondary:hover:not(:disabled) {
+  border-color: var(--sand);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

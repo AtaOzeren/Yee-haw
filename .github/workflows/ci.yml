@@ -6,13 +6,23 @@ on:
   pull_request:
 
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+  macos:
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
       - uses: Swatinem/rust-cache@v2
       - run: make check
+
+  # The menu bar app is macOS-only until Phase 6; Linux checks the core and the CLI.
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: Swatinem/rust-cache@v2
+      - run: make check CARGO_SCOPE="--workspace --exclude yeehaw-app"
