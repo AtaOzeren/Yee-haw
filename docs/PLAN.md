@@ -1,0 +1,275 @@
+# Yee-haw — Project Plan
+
+A free, open-source, local app that switches the Claude desktop app and Claude Code
+between accounts with one click (menu bar) or one command (terminal).
+It grows out of the `claude-switch` zsh script, which already swaps the Claude
+Desktop data folder on macOS.
+
+## Decisions
+
+| Topic | Decision |
+|---|---|
+| What gets switched | Claude Desktop **and** Claude Code, together |
+| Platforms | macOS first, then Windows, then Linux (code is cross-platform from day one) |
+| Main interface | Menu bar / tray panel; the same engine is also a CLI |
+| Stack | Rust core + CLI, Tauri v2 tray app |
+| Tray click | Themed panel; right click opens a plain native menu |
+| Theme | Full western, Claude-style orange |
+| Accounts | Unlimited, named by the user; nothing hardcoded (see [Accounts](#accounts)) |
+| MCP server logins (Claude Code) | Shared by all accounts; only the Claude login switches |
+| Desktop MCP list (`claude_desktop_config.json`) | Per account; a new account starts with a copy of the current one |
+| v1 extras | Add / rename / remove accounts, launch at login |
+| Distribution | Unsigned at first: GitHub Releases + Homebrew tap; signing decided later |
+| License | MIT |
+| Legacy setup | Imported automatically on first run, no re-login |
+| Claude Code running during a switch | Warn, let the user continue or cancel |
+| UI language | English only |
+| Commands | `yeehaw-claude-<account>` switches to that account; `yeehaw` manages accounts |
+
+## Architecture
+
+One Cargo workspace. The UI and the CLI are thin; every rule lives in `core`.
+
+```
+Yee-haw/
+├── Cargo.toml                 workspace
+├── Makefile                   make build | make test | make dev  (single-step build and test)
+├── crates/
+│   ├── core/                  yeehaw-core: no UI code
+│   │   ├── accounts.rs        account registry (stable UUID + display name, color, avatar)
+│   │   ├── switcher.rs        switch transaction with step journal and rollback
+│   │   ├── targets/           trait SwitchTarget: stash / activate / rollback
+│   │   │   ├── desktop.rs     Claude Desktop data folder
+│   │   │   └── code.rs        Claude Code credentials + oauthAccount
+│   │   ├── platform/          trait Platform: paths, quit/launch app, process detection, secret store
+│   │   │   ├── macos.rs
+│   │   │   ├── windows.rs     (phase 5)
+│   │   │   └── linux.rs       (phase 6)
+│   │   ├── lock.rs            one switch at a time (tray and CLI share it)
+│   │   ├── commands.rs        creates / renames / removes yeehaw-claude-<account> links
+│   │   └── legacy.rs          finds claude-switch folders by pattern; no names hardcoded
+│   └── cli/                   clap: yeehaw switch | status | list | add | rename | remove,
+│                              and yeehaw-claude-<account> dispatch
+├── app/
+│   ├── src-tauri/             tray icon, panel window, autostart; calls yeehaw-core directly
+│   └── ui/                    Vite + TypeScript + Svelte 5, themed panel
+└── docs/
+```
+
+Why this shape:
+
+- **Rust**: a ~2–5 MB CLI with no runtime, millisecond cold start, and the same
+  code compiles for all three platforms.
+- **Tauri v2**: uses the OS webview, so the app stays around 5–10 MB instead of
+  Electron's 100+ MB, and a full western theme is plain HTML/CSS.
+- **Svelte 5**: compiles away, so the panel ships almost no framework runtime.
+- **`SwitchTarget` and `Platform` traits**: Desktop and Code are two
+  implementations of one interface, and each OS is one implementation of
+  `Platform`. Adding Windows means adding a file, not editing `if` chains.
+  Tests use in-memory fakes of both.
+
+## Accounts
+
+No account name is built in. `ata` and `ahmet` exist only in the old script;
+one user may call their accounts `a` and `b`, another `Work` and `Side Project`.
+
+- **Identity vs. name**: every account has a stable UUID and a display name the
+  user picks. Folders and Keychain items are keyed by the UUID, so a rename only
+  edits `accounts.toml`, and any name (spaces, Turkish letters, emoji) is safe
+  on disk.
+- **Name rules**: trimmed, 1–32 characters, unique ignoring case (`Work` and
+  `work` cannot both exist).
+- **Command name**: each account also has a command name used in
+  `yeehaw-claude-<command name>`: lowercase ASCII letters, digits and hyphens,
+  derived from the display name and editable (`ata` → `ata`,
+  `Side Project` → `side-project`, `Ahmet Öz` → `ahmet-oz`). Unique, so no two
+  accounts can share a command.
+- **CLI matching**: `yeehaw switch` accepts the display name (case ignored,
+  quoted if it has spaces) or the command name. `yeehaw switch` with no name
+  goes back to the previous account, like `cd -`.
+- **Which Claude login is behind a name**: each account shows the email Claude
+  Code reports (`oauthAccount.emailAddress`), captured whenever the account is
+  active. If a slot's email changes (someone logged into a different Claude
+  account inside it), the panel points it out.
+- **First run, no old setup**: the account that is logged in now becomes the
+  first account. The user names it; the Claude display name is offered as a
+  suggestion.
+- **Adding an account** creates an empty slot. The first switch to it opens
+  Claude Desktop logged out and removes the Claude login from Claude Code's
+  credential (after saving it to the previous account; MCP logins stay), so
+  the user logs in once in each. Desktop's MCP list starts as a copy of the
+  previous account's.
+- **Removing an account** needs confirmation, is refused for the active
+  account, and moves its data to the Trash instead of deleting it.
+- **Legacy import** reads every `Claude.account-<name>` folder and the
+  `.claude-switch-account` marker, and turns those names into display names.
+  On this Mac that gives `ata` (active) and `ahmet`. If the marker is missing,
+  the user is asked which name the logged-in account has; nothing is guessed.
+
+## Terminal commands
+
+```
+yeehaw-claude-ata        switch Claude Desktop + Claude Code to "ata"
+yeehaw-claude-ahmet      switch to "ahmet"
+yeehaw list              accounts, their emails, which one is active
+yeehaw add "Work"        new account (also creates yeehaw-claude-work)
+yeehaw rename ata a      display name and command name; yeehaw-claude-ata becomes yeehaw-claude-a
+yeehaw remove ahmet      removes the account and its command
+yeehaw switch            back to the previous account
+```
+
+How the per-account commands work:
+
+- There is one `yeehaw` binary. Each `yeehaw-claude-<account>` is a link to
+  it in `~/.local/bin`; the binary reads the name it was started under and
+  switches to that account. No shell config is edited, so it works in zsh,
+  bash, fish and from scripts, and typing `yeehaw-claude-` + Tab lists the
+  accounts.
+- Adding, renaming or removing an account, from the menu bar or the terminal,
+  updates the links in the same step.
+- Yee-haw only creates a link where no file exists, and only deletes links
+  that point to its own binary; it never overwrites someone else's command.
+- `yeehaw doctor` reports and repairs missing or stale links;
+  uninstalling removes all of them.
+- On Windows, where links need extra rights, each command is a hard link to
+  the binary (same mechanism, no admin rights).
+
+## How a switch works
+
+1. Take the lock (prevents the tray and CLI from switching at the same time).
+2. Preflight: target account exists, stash folders are consistent, data folder
+   is on the same volume as the stash folder. Detect running Claude Code
+   processes; if any, return `NeedsConfirmation` so the UI or CLI can ask.
+3. Quit Claude Desktop gracefully and wait for the process-exit event
+   (the old script polls once a second, which adds up to 1 s of idle waiting).
+4. **Desktop**: rename the active `Claude` folder into the current account's
+   stash, then rename the target's stash into `Claude`. A rename on the same
+   volume is atomic and instant regardless of folder size; nothing is copied.
+5. **Code**: the Keychain item holds the Claude login (`claudeAiOauth`) next
+   to MCP server logins (`mcpOAuth`). Save the current `claudeAiOauth` into the
+   current account's secret, put the target's in its place, and leave every
+   other key alone. Then replace `oauthAccount` in `~/.claude.json` with an
+   atomic write (temp file + rename, every other key kept).
+6. Record the active account atomically, relaunch Claude Desktop.
+7. If any step fails, undo the completed steps in reverse order from the
+   journal. Data is never deleted during a switch.
+
+When the CLI runs inside a process tree that Claude Desktop owns (for example
+the Code tab's terminal), quitting Claude would kill it halfway. The CLI
+detects that and hands the switch to a detached process instead of refusing.
+
+## Where data lives (macOS)
+
+| Data | Location |
+|---|---|
+| Account registry, active account | `~/Library/Application Support/Yee-haw/accounts.toml` |
+| Inactive Desktop data | `~/Library/Application Support/Yee-haw/accounts/<uuid>/desktop/` |
+| Inactive Claude login (Claude Code) | Keychain item `Yee-haw: <uuid>`, never written to disk |
+| Active Desktop data | `~/Library/Application Support/Claude` (where Claude expects it) |
+| Active Claude Code credential | Keychain item `Claude Code-credentials` (Claude Code's own; the name gets a hash suffix when `CLAUDE_CONFIG_DIR` is set) |
+
+All Keychain access goes through `/usr/bin/security` with secrets passed on
+stdin, the way Claude Code does it. Details in
+[phase-0-findings.md](phase-0-findings.md).
+
+On Windows and Linux, Claude Code keeps its credential in
+`~/.claude/.credentials.json`; inactive ones go to Windows Credential Manager
+or the Secret Service through the `keyring` crate.
+
+## Performance budget
+
+| Measure | Target |
+|---|---|
+| CLI cold start (`status`) | < 20 ms |
+| Yee-haw's own work in a switch (excluding Claude quit/relaunch) | < 50 ms |
+| Panel open after first open | < 100 ms |
+| Idle CPU | 0 %: no polling; react to file-change and app launch/quit events |
+| Idle memory (tray app) | < 40 MB; the panel window is created on first open, then hidden, not rebuilt |
+| Installer size | < 15 MB |
+
+The switch is dominated by Claude Desktop shutting down and starting up, which
+Yee-haw cannot speed up; the goal is to add nothing measurable on top.
+
+## Design direction (full western)
+
+- **Palette**: Claude-style orange `#D97757` as the accent, saddle brown
+  `#6B3E26`, dark leather `#2B1B12`, parchment `#F4E9D8`, dusty sand `#E3CFA8`.
+- **Type**: a western display face for headings (an OFL font such as Rye,
+  bundled locally, never fetched), a readable sans for everything else.
+- **Accounts** as "Wanted" posters: name, color, avatar, "Active" sheriff star.
+- **Copy**: "Howdy, ata!", "Saddling up…", "Ridin' out as ahmet",
+  "New rider in town" (add), "Run 'em out of town" (remove).
+- **Motion and sound**: dust puff on switch, spur jingle (toggle in settings);
+  `prefers-reduced-motion` disables animation.
+- **Icons**: our own hat / sheriff star. No Claude or Anthropic logo, and the
+  README and About screen say the app is not affiliated with Anthropic.
+
+## Roadmap
+
+Each phase ends with something usable.
+
+**Phase 0 — Groundwork and spikes**
+- Install the Rust toolchain, create the workspace, Makefile, GitHub Actions
+  (fmt, clippy, test).
+- Prove the risky parts with throwaway code: Claude Code credential swap
+  without Keychain prompts (likely via `/usr/bin/security`, which Claude Code
+  itself uses), `~/.claude.json` patching, Desktop quit/relaunch timing.
+- Done when: both swaps are proven by hand on this Mac.
+- Status: done. Results in [phase-0-findings.md](phase-0-findings.md).
+
+**Phase 1 — Core + CLI (macOS)**
+- Registry with name rules, both targets, transaction and rollback, lock,
+  legacy import, CLI commands and `yeehaw-claude-<account>` links,
+  unit tests with fakes and integration tests in
+  temp folders (including names with spaces, case clashes, Turkish letters).
+- Done when: the CLI fully replaces `claude-switch`, now including Claude Code.
+
+**Phase 2 — Tray app (macOS)**
+- Tray icon (no Dock icon), panel window under the icon, account list with
+  each account's email, first-run naming of the current account,
+  switch with the "Claude Code is running" prompt, add/rename/remove,
+  launch at login, live update when the CLI switches.
+- Done when: daily use needs no terminal.
+
+**Phase 3 — Western theme**
+- Design tokens, fonts, poster cards, animation, sound, first-run
+  "First ride" onboarding that runs the legacy import.
+
+**Phase 4 — macOS release**
+- Universal build (Apple Silicon + Intel), GitHub Releases, Homebrew tap,
+  README, MIT license, disclaimer, Gatekeeper note for unsigned builds.
+
+**Phase 5 — Windows**
+- `windows.rs`: `%APPDATA%\Claude`, process handling, Credential Manager,
+  `.credentials.json`, hard-link account commands; MSI/NSIS installer from the
+  Tauri bundler.
+
+**Phase 6 — Linux**
+- Claude Code switching (Desktop only where an unofficial build's paths are
+  known), Secret Service, AppImage and .deb.
+
+**Later**
+- Code signing and notarization, auto-update, global hotkey,
+  running two accounts side by side (experimental).
+
+## Testing
+
+- `make test` runs everything (`cargo test --workspace` plus UI tests).
+- Core logic runs against fake `Platform` and secret-store implementations:
+  no real Keychain, no real Claude.
+- Rollback is tested by making each step fail in turn and checking the
+  original state comes back intact.
+
+## Risks
+
+| Risk | Mitigation |
+|---|---|
+| Claude Desktop changes its data folder, bundle id or quit behavior | Paths in one place; detect the expected layout and refuse to switch if it looks different |
+| Claude Code changes how it stores credentials | Same: verify the expected item and file shape before touching anything |
+| Keychain permission prompts | Phase 0 spike decides the access method |
+| An inactive account's token expires | That account logs in once again; nothing else is affected |
+| Data loss | Rename only, never delete; journal + rollback; refuse when both active and stashed folders exist |
+
+## Open decisions
+
+- Spur sound on or off by default.
