@@ -5,17 +5,17 @@
 
   interface Props {
     account: Account;
-    /** Position on the board, for the staggered pin-up. */
-    order: number;
     disabled: boolean;
     /** Just switched to: the star is stamped on and dust flies. */
     stamped: boolean;
+    /** Place in the opening line-up when the app has just started; null afterwards. */
+    entrance: number | null;
     onswitch: (account: Account) => void;
     onedit: (account: Account) => void;
     onremove: (account: Account) => void;
   }
 
-  let { account, order, disabled, stamped, onswitch, onedit, onremove }: Props = $props();
+  let { account, disabled, stamped, entrance, onswitch, onedit, onremove }: Props = $props();
 
   type Mode = "view" | "menu" | "confirmingRemoval";
   let mode = $state<Mode>("view");
@@ -39,8 +39,9 @@
   class="poster"
   class:active={account.active}
   class:stamped
+  class:entering={entrance !== null}
+  style:--entrance={entrance ?? 0}
   style:--tilt="{tiltOf(account.command)}deg"
-  style:--order={order}
   style:--tint={tintOf(account.color)}
 >
   <div class="paper torn-paper" style:clip-path={tornEdge(account.command)}>
@@ -126,8 +127,6 @@
     transition:
       transform 160ms ease,
       filter 160ms ease;
-    animation: pin-up 420ms cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards;
-    animation-delay: calc(var(--order) * 55ms);
   }
 
   .poster:hover:not(.active) {
@@ -140,16 +139,38 @@
       drop-shadow(0 4px 6px rgba(0, 0, 0, 0.5));
   }
 
-  @keyframes pin-up {
-    from {
-      opacity: 0;
-      transform: translateY(-14px) rotate(calc(var(--tilt) - 7deg));
-    }
-  }
-
   .paper {
     position: relative;
     height: 100%;
+  }
+
+  /* Opening line-up: each poster is hung up in turn and then nailed. Only transform and
+     opacity change, so the motion stays smooth. */
+  .poster.entering {
+    animation: hang-up 780ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation-delay: calc(140ms + var(--entrance) * 120ms);
+  }
+
+  .entering .nail {
+    animation: nail-in 360ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation-delay: calc(140ms + var(--entrance) * 120ms + 520ms);
+  }
+
+  @keyframes hang-up {
+    from {
+      opacity: 0;
+      transform: translate3d(0, -34px, 0) rotate(calc(var(--tilt) - 5deg));
+    }
+    55% {
+      opacity: 1;
+    }
+  }
+
+  @keyframes nail-in {
+    from {
+      opacity: 0;
+      transform: scale(1.9);
+    }
   }
 
   .nail {

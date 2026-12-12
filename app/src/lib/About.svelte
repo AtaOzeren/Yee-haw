@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Dialog from "./Dialog.svelte";
   import { getVersion } from "@tauri-apps/api/app";
   import { onMount } from "svelte";
   import AvatarIcon from "./AvatarIcon.svelte";
@@ -19,7 +20,7 @@
   });
 </script>
 
-<div class="veil">
+<Dialog>
   <div class="card parchment" role="dialog" aria-modal="true" aria-labelledby="about-title">
     <span class="hat" aria-hidden="true"><AvatarIcon icon="hat" size={40} /></span>
     <h2 id="about-title" class="display">Yee-haw</h2>
@@ -33,25 +34,9 @@
     </p>
     <button class="stamp-button" onclick={onclose}>Back to the board</button>
   </div>
-</div>
+</Dialog>
 
 <style>
-  .veil {
-    position: absolute;
-    inset: 0;
-    z-index: 5;
-    display: grid;
-    place-items: center;
-    background: rgba(20, 12, 8, 0.6);
-    animation: fade 160ms ease;
-  }
-
-  @keyframes fade {
-    from {
-      opacity: 0;
-    }
-  }
-
   .card {
     width: 260px;
     padding: 18px 18px 16px;

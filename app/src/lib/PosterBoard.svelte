@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { Account } from "./api";
-  import NewRiderPoster from "./NewRiderPoster.svelte";
   import Poster from "./Poster.svelte";
 
   interface Props {
@@ -8,8 +7,9 @@
     disabled: boolean;
     /** Command name of the account just switched to. */
     stampedCommand: string | null;
+    /** True only while the app is starting: the posters are hung up one after another. */
+    entering: boolean;
     onswitch: (account: Account) => void;
-    onadd: (name: string) => void;
     onedit: (account: Account) => void;
     onremove: (account: Account) => void;
   }
@@ -18,8 +18,8 @@
     accounts,
     disabled,
     stampedCommand,
+    entering,
     onswitch,
-    onadd,
     onedit,
     onremove,
   }: Props = $props();
@@ -29,15 +29,14 @@
   {#each accounts as account, order (account.command)}
     <Poster
       {account}
-      {order}
       {disabled}
       stamped={account.command === stampedCommand}
+      entrance={entering ? order : null}
       {onswitch}
       {onedit}
       {onremove}
     />
   {/each}
-  <NewRiderPoster order={accounts.length} {disabled} {onadd} />
 </ul>
 
 <style>

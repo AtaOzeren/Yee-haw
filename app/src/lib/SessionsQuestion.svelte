@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Dialog from "./Dialog.svelte";
+
   interface Props {
     count: number;
     onconfirm: () => void;
@@ -8,7 +10,7 @@
   let { count, onconfirm, oncancel }: Props = $props();
 </script>
 
-<div class="veil">
+<Dialog>
   <div class="card parchment" role="alertdialog" aria-modal="true" aria-labelledby="sessions-title">
     <h2 id="sessions-title" class="display">Hold your horses</h2>
     <p>
@@ -21,25 +23,9 @@
       <button class="stamp-button" onclick={onconfirm}>Ride anyway</button>
     </div>
   </div>
-</div>
+</Dialog>
 
 <style>
-  .veil {
-    position: absolute;
-    inset: 0;
-    z-index: 5;
-    display: grid;
-    place-items: center;
-    background: rgba(20, 12, 8, 0.6);
-    animation: fade 160ms ease;
-  }
-
-  @keyframes fade {
-    from {
-      opacity: 0;
-    }
-  }
-
   .card {
     width: 260px;
     padding: 16px;

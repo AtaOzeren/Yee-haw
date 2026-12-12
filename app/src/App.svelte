@@ -13,12 +13,15 @@
     type Sessions,
   } from "./lib/api";
   import AvatarIcon from "./lib/AvatarIcon.svelte";
+  import ConfirmSwitch from "./lib/ConfirmSwitch.svelte";
   import Footer from "./lib/Footer.svelte";
   import FreshSetup from "./lib/FreshSetup.svelte";
   import ImportSetup from "./lib/ImportSetup.svelte";
+  import NewRiderDialog from "./lib/NewRiderDialog.svelte";
   import EditAccount from "./lib/EditAccount.svelte";
   import PosterBoard from "./lib/PosterBoard.svelte";
   import SessionsQuestion from "./lib/SessionsQuestion.svelte";
+  import SunsetCowboy from "./lib/SunsetCowboy.svelte";
   import Tumbleweed from "./lib/Tumbleweed.svelte";
 
   interface Props {
@@ -29,6 +32,8 @@
 
   /** How long the star stamp and dust play before the panel steps aside for Claude. */
   const STAMP_PAUSE_MS = 750;
+  /** Long enough for every poster of the opening line-up to be hung up and nailed. */
+  const OPENING_MS = 2400;
 
   /** A request the backend may refuse while Claude Code sessions run; it is then retried. */
   interface Action {
@@ -45,13 +50,12 @@
     null,
   );
   let showingAbout = $state(false);
+  let addingRider = $state(false);
+  /** The account the user clicked, waiting for "Ride" before Claude is restarted. */
+  let confirmingSwitch = $state<Account | null>(null);
   let stampedCommand = $state<string | null>(null);
-  /** Changes each time the panel opens, so the posters are pinned up again. */
-  let openings = $state(0);
-
-  const activeName = $derived(
-    panel?.kind === "ready" ? panel.accounts.find((account) => account.active)?.name : undefined,
-  );
+  /** The app window plays its opening once, when the app starts; the panel never does. */
+  let opening = $state(false);
 
   async function refresh(): Promise<void> {
     // A running request refreshes when it ends.
@@ -83,7 +87,13 @@
     }
   }
 
+  function addRider(name: string): void {
+    addingRider = false;
+    void perform({ label: "Posting a new bounty…", request: () => api.addAccount(name) });
+  }
+
   function switchTo(account: Account): void {
+    confirmingSwitch = null;
     void perform({
       label: `Saddling up as ${account.name}…`,
       request: async (sessions) => {
@@ -120,21 +130,23 @@
   function onEscape(event: KeyboardEvent): void {
     if (event.key !== "Escape") return;
     if (editing) editing = null;
+    else if (confirmingSwitch) confirmingSwitch = null;
+    else if (addingRider) addingRider = false;
     else if (showingAbout) showingAbout = false;
     else if (refused) refused = null;
     else if (mode === "panel") void api.hidePanel();
   }
 
-  function onPanelEvent(): void {
+  function onShownOrChanged(): void {
     stampedCommand = null;
-    openings += 1;
     void refresh();
   }
 
   onMount(() => {
     let stopListening: (() => void) | undefined;
-    void onRefreshNeeded(onPanelEvent).then((unlisten) => (stopListening = unlisten));
-    void refresh();
+    void onRefreshNeeded(onShownOrChanged).then((unlisten) => (stopListening = unlisten));
+    opening = mode === "window";
+    void refresh().then(() => setTimeout(() => (opening = false), OPENING_MS));
     return () => stopListening?.();
   });
 </script>
@@ -148,8 +160,14 @@
       <span class="hat" aria-hidden="true"><AvatarIcon icon="hat" size={24} /></span>
       <span class="display title">Yee-haw</span>
     </span>
-    {#if activeName}
-      <span class="riding typewriter" data-tauri-drag-region>Ridin' as <strong>{activeName}</strong></span>
+    {#if panel?.kind === "ready"}
+      <button
+        class="add"
+        aria-label="New rider"
+        title="New rider"
+        disabled={busy !== null}
+        onclick={() => (addingRider = true)}>+</button
+      >
     {/if}
   </header>
 
@@ -161,6 +179,10 @@
     </div>
   {/if}
 
+  <div class="board-area">
+  {#if mode === "window"}
+    <div class="corner"><SunsetCowboy /></div>
+  {/if}
   <section class="board">
     {#if panel === null}
       <p class="loading typewriter">Riding in…</p>
@@ -181,20 +203,19 @@
           })}
       />
     {:else}
-      {#key openings}
-        <PosterBoard
-          accounts={panel.accounts}
-          disabled={busy !== null}
-          {stampedCommand}
-          onswitch={switchTo}
-          onadd={(name) => perform({ label: "Posting a new bounty…", request: () => api.addAccount(name) })}
-          onedit={startEditing}
-          onremove={(account) =>
-            perform({ label: "Running 'em out of town…", request: () => api.removeAccount(account.command) })}
-        />
-      {/key}
+      <PosterBoard
+        accounts={panel.accounts}
+        disabled={busy !== null}
+        {stampedCommand}
+        entering={opening}
+        onswitch={(account) => (confirmingSwitch = account)}
+        onedit={startEditing}
+        onremove={(account) =>
+          perform({ label: "Running 'em out of town…", request: () => api.removeAccount(account.command) })}
+      />
     {/if}
   </section>
+  </div>
 
   {#if busy}
     <Tumbleweed label={busy} />
@@ -218,6 +239,21 @@
       bind:color={editing.color}
       onsave={saveEdit}
       oncancel={() => (editing = null)}
+    />
+  {/if}
+  {#if confirmingSwitch}
+    {@const account = confirmingSwitch}
+    <ConfirmSwitch
+      {account}
+      onconfirm={() => switchTo(account)}
+      oncancel={() => (confirmingSwitch = null)}
+    />
+  {/if}
+  {#if addingRider}
+    <NewRiderDialog
+      disabled={busy !== null}
+      onadd={addRider}
+      oncancel={() => (addingRider = false)}
     />
   {/if}
   {#if showingAbout}
@@ -253,8 +289,26 @@
     border-radius: 0;
   }
 
+  /* The standard 28-point macOS title bar height, so the window buttons sit centered in it. */
   .window header {
-    padding: 14px 18px 12px 84px;
+    height: 28px;
+    box-sizing: border-box;
+    padding: 0 8px 0 76px;
+  }
+
+  .window .title {
+    font-size: 15px;
+  }
+
+  .window .hat :global(svg) {
+    width: 17px;
+    height: 17px;
+  }
+
+  .window .add {
+    width: 22px;
+    height: 20px;
+    font-size: 17px;
   }
 
   .window .board {
@@ -294,16 +348,23 @@
       0 -1px 0 rgba(255, 255, 255, 0.08);
   }
 
-  .riding {
-    font-size: 11px;
-    color: var(--sand);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .add {
+    width: 26px;
+    height: 24px;
+    display: grid;
+    place-items: center;
+    border-radius: 4px;
+    font-family: var(--font-display);
+    font-size: 20px;
+    line-height: 1;
+    color: var(--orange);
+    box-shadow: inset 0 0 0 1px rgba(227, 207, 168, 0.25);
   }
 
-  .riding strong {
+  .add:hover:not(:disabled) {
     color: var(--parchment);
+    background: var(--orange-deep);
+    box-shadow: none;
   }
 
   .failure {
@@ -334,8 +395,22 @@
     font-size: 16px;
   }
 
-  .board {
+  /* The sunset is painted on the board's corner; the posters scroll over it. */
+  .board-area {
+    position: relative;
     flex: 1;
+    min-height: 0;
+  }
+
+  .corner {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+  }
+
+  .board {
+    position: absolute;
+    inset: 0;
     overflow-y: auto;
     padding: 16px 14px 18px;
   }

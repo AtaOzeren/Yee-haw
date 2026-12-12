@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Dialog from "./Dialog.svelte";
   import { COLORS, ICONS, type Account, type ColorName, type IconName } from "./api";
   import AvatarIcon from "./AvatarIcon.svelte";
   import { selectOnMount } from "./focus";
@@ -37,7 +38,7 @@
   };
 </script>
 
-<div class="veil">
+<Dialog>
   <div class="card parchment" role="dialog" aria-modal="true" aria-labelledby="edit-title">
     <form onsubmit={submit}>
       <h2 id="edit-title" class="display">Edit {account.name}</h2>
@@ -84,25 +85,9 @@
       </div>
     </form>
   </div>
-</div>
+</Dialog>
 
 <style>
-  .veil {
-    position: absolute;
-    inset: 0;
-    z-index: 5;
-    display: grid;
-    place-items: center;
-    background: rgba(20, 12, 8, 0.6);
-    animation: fade 160ms ease;
-  }
-
-  @keyframes fade {
-    from {
-      opacity: 0;
-    }
-  }
-
   .card {
     width: 250px;
     padding: 16px 16px 14px;
