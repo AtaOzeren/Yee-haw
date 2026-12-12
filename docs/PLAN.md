@@ -50,9 +50,9 @@ Yee-haw/
 │   │   └── legacy.rs          finds claude-switch folders by pattern; no names hardcoded
 │   └── cli/                   clap: yeehaw switch | status | list | add | rename | remove,
 │                              and yeehaw-claude-<account> dispatch
-├── app/
-│   ├── src-tauri/             tray icon, panel window, autostart; calls yeehaw-core directly
-│   └── ui/                    Vite + TypeScript + Svelte 5, themed panel
+├── app/                       panel: Vite + TypeScript + Svelte 5 (standard Tauri layout)
+│   └── src-tauri/             tray icon, panel window, launch at login, accounts.toml watcher;
+│                              calls yeehaw-core directly
 └── docs/
 ```
 
@@ -140,8 +140,10 @@ How the per-account commands work:
 2. Preflight: target account exists, stash folders are consistent, data folder
    is on the same volume as the stash folder. Detect running Claude Code
    processes; if any, return `NeedsConfirmation` so the UI or CLI can ask.
-3. Quit Claude Desktop gracefully and wait for the process-exit event
-   (the old script polls once a second, which adds up to 1 s of idle waiting).
+3. Quit Claude Desktop gracefully and wait until none of its processes are
+   left, including the Claude Code copy it runs from its data folder. Yee-haw
+   checks every 50 ms (Claude quits in about 0.66 s); the old script checked
+   once a second.
 4. **Desktop**: rename the active `Claude` folder into the current account's
    stash, then rename the target's stash into `Claude`. A rename on the same
    volume is atomic and instant regardless of folder size; nothing is copied.
@@ -164,13 +166,22 @@ detects that and hands the switch to a detached process instead of refusing.
 |---|---|
 | Account registry, active account | `~/Library/Application Support/Yee-haw/accounts.toml` |
 | Inactive Desktop data | `~/Library/Application Support/Yee-haw/accounts/<uuid>/desktop/` |
-| Inactive Claude login (Claude Code) | Keychain item `Yee-haw: <uuid>`, never written to disk |
+| Inactive Claude login (Claude Code) | Keychain item `Yee-haw login: <uuid>`, never written to disk |
+| Inactive Claude Code profile (`oauthAccount`) | `~/Library/Application Support/Yee-haw/accounts/<uuid>/claude-code-account.json` |
 | Active Desktop data | `~/Library/Application Support/Claude` (where Claude expects it) |
 | Active Claude Code credential | Keychain item `Claude Code-credentials` (Claude Code's own; the name gets a hash suffix when `CLAUDE_CONFIG_DIR` is set) |
 
 All Keychain access goes through `/usr/bin/security` with secrets passed on
-stdin, the way Claude Code does it. Details in
+stdin, the way Claude Code does it. Values over about 4 KB go as command
+arguments instead, also as Claude Code does; only Claude Code's own item
+reaches that size, once it holds several MCP logins. Details in
 [phase-0-findings.md](phase-0-findings.md).
+
+Claude Code chooses its Keychain item and settings file from
+`CLAUDE_CONFIG_DIR`. Yee-haw records the pair it was set up with
+(`Yee-haw/claude-code.toml`) and refuses to run against a different one, so a
+shell or the menu bar app with other environment variables cannot file logins
+under the wrong accounts.
 
 On Windows and Linux, Claude Code keeps its credential in
 `~/.claude/.credentials.json`; inactive ones go to Windows Credential Manager
@@ -223,6 +234,8 @@ Each phase ends with something usable.
   unit tests with fakes and integration tests in
   temp folders (including names with spaces, case clashes, Turkish letters).
 - Done when: the CLI fully replaces `claude-switch`, now including Claude Code.
+- Status: built and tested with fakes and temporary folders (`make check`);
+  the first real switch on this Mac is run by hand from Terminal.app.
 
 **Phase 2 — Tray app (macOS)**
 - Tray icon (no Dock icon), panel window under the icon, account list with
@@ -230,6 +243,13 @@ Each phase ends with something usable.
   switch with the "Claude Code is running" prompt, add/rename/remove,
   launch at login, live update when the CLI switches.
 - Done when: daily use needs no terminal.
+- Status: built (`make dev` runs it). The menu bar shows the active account's
+  name and follows switches made in the terminal through a file watcher.
+  Panel switches show progress, then the panel closes. `yeehaw-claude-*`
+  commands point to the `yeehaw` next to the app when bundled, otherwise to
+  `~/.local/bin/yeehaw`. The panel can be designed in a plain browser with
+  sample data: `npm --prefix app run dev`, then `http://localhost:1420/?state=ready`
+  (or `fresh`, `legacy`, `sessions`, `failure`).
 
 **Phase 3 — Western theme**
 - Design tokens, fonts, poster cards, animation, sound, first-run
@@ -269,6 +289,9 @@ Each phase ends with something usable.
 | Keychain permission prompts | Phase 0 spike decides the access method |
 | An inactive account's token expires | That account logs in once again; nothing else is affected |
 | Data loss | Rename only, never delete; journal + rollback; refuse when both active and stashed folders exist |
+| Yee-haw is killed in the middle of a switch | The journal lives in memory, so nothing is undone automatically; the next switch refuses when folders are inconsistent. Later: a journal file checked at startup |
+| A Claude Code session refreshes its token during a switch the user allowed with `--yes` | The refreshed token can be lost or saved under the old account; that is why running sessions need confirmation |
+| Someone else's `yeehaw-claude-*` symlink points to a file named `yeehaw` | Yee-haw treats it as its own and may repoint or remove it |
 
 ## Open decisions
 
