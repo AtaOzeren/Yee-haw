@@ -1,67 +1,114 @@
-use crate::{engine::Engine, main_window, panel};
+//! The menu bar icon: the active account's name next to a hat, and a menu (on either click)
+//! that lists every account, opens the window and quits.
+
+use crate::{engine::Engine, main_window};
 use tauri::{
-    AppHandle, Manager,
+    AppHandle, Manager, Wry,
     image::Image,
-    menu::{Menu, MenuItem, PredefinedMenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
+    tray::TrayIconBuilder,
 };
-use yeehaw_core::Error;
+use yeehaw_core::{AccountSummary, Error};
 
 const TRAY_ID: &str = "main";
 const MENU_OPEN: &str = "open";
 const MENU_QUIT: &str = "quit";
+/// Account items carry the account's command name after this prefix.
+const ACCOUNT_ITEM_PREFIX: &str = "account:";
 
-/// Left click opens the quick-switch panel; right click shows a plain menu.
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, MENU_OPEN, "Open Yee-haw", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, MENU_QUIT, "Quit Yee-haw", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &PredefinedMenuItem::separator(app)?, &quit])?;
     TrayIconBuilder::with_id(TRAY_ID)
         .icon_templated(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
-        .menu(&menu)
-        .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id.as_ref() {
-            MENU_OPEN => main_window::show(app),
-            MENU_QUIT => app.exit(0),
-            _ => {}
-        })
-        .on_tray_icon_event(|tray, event| {
-            tauri_plugin_positioner::on_tray_event(tray.app_handle(), &event);
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                panel::toggle(tray.app_handle());
-            }
-        })
+        .menu(&build_menu(app, &[])?)
+        .show_menu_on_left_click(true)
+        .on_menu_event(|app, event| on_menu_item(app, event.id.as_ref()))
         .build(app)?;
     refresh(app);
     Ok(())
 }
 
-/// Shows the active account's name next to the icon, or a warning when accounts cannot be read.
+/// Picking an account opens the window and asks "Ride as …?" there; nothing switches unasked.
+fn on_menu_item(app: &AppHandle, id: &str) {
+    match id {
+        MENU_OPEN => main_window::show(app),
+        MENU_QUIT => app.exit(0),
+        _ => {
+            if let Some(command) = id.strip_prefix(ACCOUNT_ITEM_PREFIX) {
+                // The menu ticks a clicked item by itself; rebuilding it shows the truth again.
+                refresh(app);
+                main_window::ask_to_ride(app, command);
+            }
+        }
+    }
+}
+
+/// Puts the active account's name next to the icon and rebuilds the menu, or shows a warning
+/// when accounts cannot be read.
 pub fn refresh(app: &AppHandle) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
-    let active = app
+    let summaries = app
         .state::<Engine>()
         .manager()
-        .and_then(|manager| manager.active_account());
-    let (title, tooltip) = match active {
-        Ok(account) => (
-            Some(account.name.to_string()),
-            format!("Yee-haw: {}", account.name),
+        .and_then(|manager| manager.summaries());
+    let (title, tooltip, accounts) = match summaries {
+        Ok(accounts) => {
+            let active = accounts
+                .iter()
+                .find(|summary| summary.active)
+                .map(|summary| summary.account.name.to_string());
+            let tooltip = format!("Yee-haw: {}", active.as_deref().unwrap_or("no account"));
+            (active, tooltip, accounts)
+        }
+        Err(Error::NotInitialized) => (None, "Yee-haw: not set up yet".to_owned(), Vec::new()),
+        Err(error) => (
+            Some("!".to_owned()),
+            format!("Yee-haw: {error}"),
+            Vec::new(),
         ),
-        Err(Error::NotInitialized) => (None, "Yee-haw: not set up yet".to_owned()),
-        Err(error) => (Some("!".to_owned()), format!("Yee-haw: {error}")),
     };
-    if let Err(error) = tray
-        .set_title(title)
-        .and_then(|()| tray.set_tooltip(Some(tooltip)))
-    {
+    let updated = build_menu(app, &accounts).and_then(|menu| {
+        tray.set_menu(Some(menu))?;
+        tray.set_title(title)?;
+        tray.set_tooltip(Some(tooltip))
+    });
+    if let Err(error) = updated {
         eprintln!("Yee-haw: updating the menu bar failed: {error}");
     }
+}
+
+fn build_menu(app: &AppHandle, accounts: &[AccountSummary]) -> tauri::Result<Menu<Wry>> {
+    let menu = Menu::new(app)?;
+    for summary in accounts {
+        let id = format!("{ACCOUNT_ITEM_PREFIX}{}", summary.account.command);
+        let item = CheckMenuItem::with_id(
+            app,
+            id,
+            summary.account.name.as_str(),
+            true,
+            summary.active,
+            None::<&str>,
+        )?;
+        menu.append(&item)?;
+    }
+    if !accounts.is_empty() {
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+    }
+    menu.append(&MenuItem::with_id(
+        app,
+        MENU_OPEN,
+        "Open Yee-haw",
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        MENU_QUIT,
+        "Quit Yee-haw",
+        true,
+        None::<&str>,
+    )?)?;
+    Ok(menu)
 }

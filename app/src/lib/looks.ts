@@ -4,8 +4,8 @@ const TILT_STEPS = 5;
 const TILT_DEGREES_PER_STEP = 0.9;
 
 /** Torn edges: how many tears along each side, and how deep they bite into the paper. */
-const TEARS_ACROSS = 15;
-const TEARS_DOWN = 18;
+const TEARS_ACROSS = 18;
+const TEARS_DOWN = 22;
 const SHALLOW_TEAR_PX = 2.6;
 const DEEP_TEAR_PX = 5.5;
 const DEEP_TEAR_CHANCE = 0.14;

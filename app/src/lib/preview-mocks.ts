@@ -1,16 +1,14 @@
 // Sample answers for the Rust commands, so the board can be designed in a plain browser:
-// `npm run dev`, then open http://localhost:1420/?state=ready (or fresh, legacy, sessions, failure);
-// add &window=main for the app window instead of the menu bar panel.
+// `npm run dev`, then open http://localhost:1420/?state=ready (or fresh, legacy, sessions, failure).
 // Only loaded in development outside Tauri; production builds leave it out.
 
-import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import type { Account, AccountEdit, PanelState } from "./api";
+import { mockIPC } from "@tauri-apps/api/mocks";
+import type { Account, AccountEdit, BoardState } from "./api";
 
 const SWITCH_DELAY_MS = 1200;
 
-export function installPreviewMocks(query: URLSearchParams): void {
-  let state = query.get("state");
-  mockWindows(query.get("window") ?? "panel");
+export function installPreviewMocks(initialState: string | null): void {
+  let state = initialState;
   let accounts: Account[] = [
     {
       name: "ata",
@@ -43,7 +41,7 @@ export function installPreviewMocks(query: URLSearchParams): void {
   let sessionsRunning = state === "sessions" ? 2 : 0;
   let autostart = false;
 
-  const panelState = (): PanelState => {
+  const boardState = (): BoardState => {
     if (state === "fresh") return { kind: "fresh", claudeCodeEmail: "ata@example.com" };
     if (state === "legacy") {
       return {
@@ -61,8 +59,8 @@ export function installPreviewMocks(query: URLSearchParams): void {
     async (command, payload) => {
       const args = (payload ?? {}) as Record<string, unknown>;
       switch (command) {
-        case "panel_state":
-          return panelState();
+        case "board_state":
+          return boardState();
         case "switch_account": {
           const choice = args.choice as { command: string; sessions: string };
           if (choice.sessions === "refuse" && sessionsRunning > 0) {

@@ -1,8 +1,8 @@
 <script lang="ts">
-  import type { ImportAnswers, PanelState } from "./api";
+  import type { BoardState, ImportAnswers } from "./api";
   import { focusOnMount } from "./focus";
 
-  type LegacySetup = Extract<PanelState, { kind: "legacyFound" }>;
+  type LegacySetup = Extract<BoardState, { kind: "legacyFound" }>;
 
   interface Props {
     setup: LegacySetup;

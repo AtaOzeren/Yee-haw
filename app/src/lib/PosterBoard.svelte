@@ -45,8 +45,8 @@
     margin: 0;
     padding: 0;
     display: grid;
-    /* Two columns in the menu bar panel; as many as fit in the app window. */
-    grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
-    gap: 16px 14px;
+    /* As many columns as fit the window; the posters keep their size. */
+    grid-template-columns: repeat(auto-fill, minmax(188px, 1fr));
+    gap: 22px 20px;
   }
 </style>

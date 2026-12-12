@@ -75,7 +75,7 @@
         onclick={() => onswitch(account)}
       >
         <span class="wanted display">Wanted</span>
-        <span class="portrait"><AvatarIcon icon={account.icon} size={38} /></span>
+        <span class="portrait"><AvatarIcon icon={account.icon} size={50} /></span>
         <span class="name display">{account.name}</span>
         <span class="detail typewriter" title={detail}>{detail}</span>
         <span class="reward typewriter">{account.active ? " " : "Reward: one click"}</span>
@@ -121,7 +121,7 @@
   /* The poster's shadow is a filter, so it follows the torn edge instead of the box. */
   .poster {
     position: relative;
-    height: 178px;
+    height: 232px;
     transform: rotate(var(--tilt));
     filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.55));
     transition:
@@ -175,11 +175,11 @@
 
   .nail {
     position: absolute;
-    top: 6px;
+    top: 7px;
     left: 50%;
-    width: 7px;
-    height: 7px;
-    margin-left: -3.5px;
+    width: 9px;
+    height: 9px;
+    margin-left: -4.5px;
     border-radius: 50%;
     background: radial-gradient(circle at 35% 30%, #d9cbb4, #6d6153 60%, #3b3229);
     box-shadow: 0 1px 1px rgba(0, 0, 0, 0.6);
@@ -192,7 +192,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 15px 11px 9px;
+    padding: 20px 14px 12px;
     box-sizing: border-box;
     color: var(--ink);
     text-align: center;
@@ -203,7 +203,7 @@
   }
 
   .wanted {
-    font-size: 14px;
+    font-size: 18px;
     letter-spacing: 0.18em;
     color: var(--brick);
     text-transform: uppercase;
@@ -212,9 +212,9 @@
   }
 
   .portrait {
-    margin: 7px 0 5px;
-    width: 52px;
-    height: 52px;
+    margin: 10px 0 7px;
+    width: 70px;
+    height: 70px;
     display: grid;
     place-items: center;
     color: var(--tint);
@@ -227,7 +227,7 @@
 
   .name {
     max-width: 100%;
-    font-size: 16px;
+    font-size: 21px;
     line-height: 1.15;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -236,8 +236,8 @@
 
   .detail {
     max-width: 100%;
-    margin-top: 3px;
-    font-size: 10px;
+    margin-top: 4px;
+    font-size: 11.5px;
     color: var(--ink-faded);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -246,7 +246,7 @@
 
   .reward {
     margin-top: auto;
-    font-size: 9.5px;
+    font-size: 11px;
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--saddle);
@@ -256,10 +256,10 @@
   /* Sits where the reward line is on the other posters. */
   .stamp {
     position: absolute;
-    bottom: 10px;
+    bottom: 12px;
     left: 50%;
-    padding: 1px 8px 0;
-    font-size: 13px;
+    padding: 1px 10px 0;
+    font-size: 16px;
     letter-spacing: 0.08em;
     white-space: nowrap;
     color: var(--orange-deep);
@@ -338,8 +338,8 @@
 
   .menu-button {
     position: absolute;
-    top: 7px;
-    right: 8px;
+    top: 9px;
+    right: 10px;
     width: 22px;
     height: 20px;
     border-radius: 3px;
@@ -363,8 +363,8 @@
 
   .menu {
     position: absolute;
-    top: 29px;
-    right: 8px;
+    top: 31px;
+    right: 10px;
     z-index: 2;
     display: flex;
     flex-direction: column;
@@ -400,7 +400,7 @@
 
   .question p {
     margin: 0;
-    font-size: 12px;
+    font-size: 13px;
   }
 
   .row {

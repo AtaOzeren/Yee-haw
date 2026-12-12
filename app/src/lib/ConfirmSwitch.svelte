@@ -14,31 +14,19 @@
   let { account, onconfirm, oncancel }: Props = $props();
 </script>
 
-<Dialog>
-  <div class="card parchment" role="alertdialog" aria-modal="true" aria-labelledby="ride-title">
-    <span class="portrait" style:color={tintOf(account.color)} aria-hidden="true">
-      <AvatarIcon icon={account.icon} size={34} />
-    </span>
-    <h2 id="ride-title" class="display">Ride as {account.name}?</h2>
-    <p>Claude Desktop restarts as {account.name}, and Claude Code switches with it.</p>
-    <div class="row">
-      <button class="stamp-button quiet" onclick={oncancel}>Stay</button>
-      <button class="stamp-button" onclick={onconfirm} use:focusOnMount>Ride</button>
-    </div>
+<Dialog labelledby="ride-title" role="alertdialog" width={250}>
+  <span class="portrait" style:color={tintOf(account.color)} aria-hidden="true">
+    <AvatarIcon icon={account.icon} size={34} />
+  </span>
+  <h2 id="ride-title" class="display">Ride as {account.name}?</h2>
+  <p>Claude Desktop restarts as {account.name}, and Claude Code switches with it.</p>
+  <div class="row">
+    <button class="stamp-button quiet" onclick={oncancel}>Stay</button>
+    <button class="stamp-button" onclick={onconfirm} use:focusOnMount>Ride</button>
   </div>
 </Dialog>
 
 <style>
-  .card {
-    width: 250px;
-    padding: 18px 16px 16px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 9px;
-    text-align: center;
-  }
-
   .portrait {
     width: 48px;
     height: 48px;

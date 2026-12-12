@@ -1,7 +1,7 @@
-//! What the panel can ask for. Every command runs on a worker thread: switching waits for
-//! Claude Desktop to quit, which must not freeze the panel.
+//! What the board window can ask for. Every command runs on a worker thread: switching waits for
+//! Claude Desktop to quit, which must not freeze the window.
 
-use crate::{engine::Engine, panel, tray};
+use crate::{engine::Engine, tray};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use yeehaw_core::{
@@ -17,8 +17,8 @@ use yeehaw_core::{
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-pub enum PanelState {
-    /// Nothing set up: the panel asks for a name for the account logged in now.
+pub enum BoardState {
+    /// Nothing set up: the board asks for a name for the account logged in now.
     Fresh {
         claude_code_email: Option<String>,
     },
@@ -66,7 +66,7 @@ pub struct SwitchView {
     relaunch_error: Option<String>,
 }
 
-/// Running Claude Code sessions get their own error so the panel can ask before trying again.
+/// Running Claude Code sessions get their own error so the board can ask before trying again.
 #[derive(Debug, Serialize)]
 #[serde(
     tag = "kind",
@@ -91,7 +91,7 @@ impl From<Error> for CommandError {
 
 type CommandResult<T> = Result<T, CommandError>;
 
-/// The panel's answer to "Claude Code sessions are running".
+/// The board's answer to "Claude Code sessions are running".
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Sessions {
@@ -108,7 +108,7 @@ impl From<Sessions> for SessionPolicy {
     }
 }
 
-/// Everything the import may ask, answered up front by the panel.
+/// Everything the import may ask, answered up front by the board.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportAnswers {
@@ -142,20 +142,20 @@ impl SetupQuestions for ImportAnswers {
 }
 
 #[tauri::command]
-pub async fn panel_state(app: AppHandle) -> CommandResult<PanelState> {
+pub async fn board_state(app: AppHandle) -> CommandResult<BoardState> {
     run(app, |manager| match manager.setup_state()? {
-        SetupState::Fresh => Ok(PanelState::Fresh {
+        SetupState::Fresh => Ok(BoardState::Fresh {
             claude_code_email: manager.claude_code_email()?,
         }),
         SetupState::LegacyFound => {
             let legacy = LegacySetup::detect(manager.locations())?.ok_or(Error::NoLegacySetup)?;
-            Ok(PanelState::LegacyFound {
+            Ok(BoardState::LegacyFound {
                 stored: legacy.stored_names(),
                 active: legacy.active,
                 claude_code_email: manager.claude_code_email()?,
             })
         }
-        SetupState::Ready => Ok(PanelState::Ready {
+        SetupState::Ready => Ok(BoardState::Ready {
             accounts: manager
                 .summaries()?
                 .into_iter()
@@ -232,7 +232,7 @@ pub async fn add_account(app: AppHandle, name: String) -> CommandResult<()> {
     changing(app, move |manager| manager.add(request).map(|_| ())).await
 }
 
-/// An account's new name and look, from the panel's edit dialog.
+/// An account's new name and look, from the board's edit dialog.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Edit {
@@ -260,11 +260,6 @@ pub async fn edit_account(app: AppHandle, edit: Edit) -> CommandResult<()> {
 #[tauri::command]
 pub async fn remove_account(app: AppHandle, command: String) -> CommandResult<()> {
     changing(app, move |manager| manager.remove(&command).map(|_| ())).await
-}
-
-#[tauri::command]
-pub async fn hide_panel(app: AppHandle) {
-    panel::hide(&app);
 }
 
 #[tauri::command]
@@ -320,15 +315,15 @@ mod tests {
     }
 
     #[test]
-    fn panel_state_matches_the_typescript_types() {
-        let fresh = PanelState::Fresh {
+    fn board_state_matches_the_typescript_types() {
+        let fresh = BoardState::Fresh {
             claude_code_email: Some("a@example.com".to_owned()),
         };
         assert_eq!(
             serde_json::to_value(fresh).unwrap(),
             json!({"kind": "fresh", "claudeCodeEmail": "a@example.com"})
         );
-        let legacy = PanelState::LegacyFound {
+        let legacy = BoardState::LegacyFound {
             active: None,
             stored: vec!["ahmet".to_owned()],
             claude_code_email: None,
@@ -340,7 +335,7 @@ mod tests {
     }
 
     #[test]
-    fn running_sessions_reach_the_panel_as_their_own_error() {
+    fn running_sessions_reach_the_board_as_their_own_error() {
         let error = CommandError::from(Error::ClaudeCodeRunning(2));
         assert_eq!(
             serde_json::to_value(error).unwrap(),
@@ -351,7 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn sessions_answer_is_read_from_the_panel() {
+    fn sessions_answer_is_read_from_the_board() {
         let parsed: ImportAnswers = serde_json::from_value(json!({
             "activeName": "ata", "claudeCodeOwner": null, "sessions": "allow"
         }))

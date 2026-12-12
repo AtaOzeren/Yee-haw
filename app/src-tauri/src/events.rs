@@ -1,7 +1,11 @@
-//! Events the Rust side sends to the board windows.
+//! Events the Rust side sends to the board window.
 
-/// Sent to a window when it is shown, so it reloads the accounts and pins the posters up again.
+/// Sent to the window when it is shown, so it reloads the accounts.
 pub const SHOWN: &str = "shown";
 
-/// Sent to every window when `accounts.toml` changes, for example after a switch in the terminal.
+/// Sent when `accounts.toml` changes, for example after a switch in the terminal.
 pub const ACCOUNTS_CHANGED: &str = "accounts-changed";
+
+/// Sent to the window with an account's command name when it is picked in the menu bar menu,
+/// so the window asks "Ride as …?" before switching.
+pub const RIDE_REQUESTED: &str = "ride-requested";

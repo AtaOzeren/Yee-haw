@@ -1,7 +1,10 @@
-//! The app's own window: the same board as the menu bar panel, larger. Yee-haw shows a Dock
-//! icon while this window is open; closing it leaves Yee-haw in the menu bar.
+//! The app's window, with the board of accounts. Yee-haw shows a Dock icon while this window is
+//! open; closing it leaves Yee-haw in the menu bar.
 
-use crate::{events::SHOWN, report};
+use crate::{
+    events::{RIDE_REQUESTED, SHOWN},
+    report,
+};
 use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent};
 
 pub const MAIN: &str = "main";
@@ -19,6 +22,15 @@ pub fn show(app: &AppHandle) {
     report(window.show(), "showing the window");
     report(window.set_focus(), "focusing the window");
     report(app.emit_to(MAIN, SHOWN, ()), "telling the window it opened");
+}
+
+/// Opens the window and asks there whether to switch to the account with this command name.
+pub fn ask_to_ride(app: &AppHandle, command: &str) {
+    show(app);
+    report(
+        app.emit_to(MAIN, RIDE_REQUESTED, command),
+        "asking the window to confirm the switch",
+    );
 }
 
 /// Closing the window hides it; only Quit ends Yee-haw.

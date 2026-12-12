@@ -13,6 +13,11 @@
         <stop offset="0.8" stop-color="#9a3324" stop-opacity="0.45" />
         <stop offset="1" stop-color="#4a2e1d" stop-opacity="0" />
       </radialGradient>
+      <radialGradient id="sunset-halo" cx="168" cy="158" r="92" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#fff1c4" stop-opacity="0.95" />
+        <stop offset="0.45" stop-color="#ffcf7a" stop-opacity="0.55" />
+        <stop offset="1" stop-color="#f6a35e" stop-opacity="0" />
+      </radialGradient>
       <radialGradient id="sunset-sun" cx="168" cy="158" r="48" gradientUnits="userSpaceOnUse">
         <stop offset="0" stop-color="#fff6d8" />
         <stop offset="0.6" stop-color="#ffd585" />
@@ -41,11 +46,13 @@
       </g>
     </defs>
 
-    <rect width="260" height="260" fill="url(#sunset-sky)" />
+    <rect class="sky" width="260" height="260" fill="url(#sunset-sky)" />
+    <!-- The warm light around the sun breathes slowly -->
+    <circle class="halo" cx="168" cy="158" r="92" fill="url(#sunset-halo)" />
     <circle cx="168" cy="158" r="46" fill="url(#sunset-sun)" />
 
     <!-- Vultures circling far off -->
-    <g fill="none" stroke="#3a2418" stroke-width="1.4" stroke-linecap="round">
+    <g class="vultures" fill="none" stroke="#3a2418" stroke-width="1.4" stroke-linecap="round">
       <path d="M86 84q4-4 8 0q4-4 8 0" />
       <path d="M108 70q3-3 6 0q3-3 6 0" />
       <path d="M62 102q2.5-2.5 5 0q2.5-2.5 5 0" />
@@ -103,25 +110,74 @@
 </div>
 
 <style>
-  /* Fades into the planks toward the board's middle; stays solid at the window's corner. */
+  /* Fades softly into the planks toward the board's middle; fullest around the sun. */
   .scene {
-    width: clamp(160px, 34vw, 290px);
+    width: clamp(240px, 46vw, 430px);
     aspect-ratio: 1;
     pointer-events: none;
-    opacity: 0.94;
-    -webkit-mask-image:
-      linear-gradient(to right, transparent, #000 34%),
-      linear-gradient(to bottom, transparent, #000 30%);
-    -webkit-mask-composite: source-in;
-    mask-image:
-      linear-gradient(to right, transparent, #000 34%),
-      linear-gradient(to bottom, transparent, #000 30%);
-    mask-composite: intersect;
+    -webkit-mask-image: radial-gradient(
+      ellipse 80% 88% at 70% 68%,
+      #000 36%,
+      rgba(0, 0, 0, 0.75) 52%,
+      rgba(0, 0, 0, 0.3) 68%,
+      transparent 84%
+    );
+    mask-image: radial-gradient(
+      ellipse 80% 88% at 70% 68%,
+      #000 36%,
+      rgba(0, 0, 0, 0.75) 52%,
+      rgba(0, 0, 0, 0.3) 68%,
+      transparent 84%
+    );
   }
 
   svg {
     width: 100%;
     height: 100%;
     display: block;
+  }
+
+  /* Slow, small movements only: the light breathes, the sky warms and cools, the birds drift. */
+  .halo {
+    transform-box: view-box;
+    transform-origin: 168px 158px;
+    animation: breathe 5.5s ease-in-out infinite alternate;
+  }
+
+  .sky {
+    animation: glow 8s ease-in-out infinite alternate;
+  }
+
+  .vultures {
+    animation: drift 11s ease-in-out infinite alternate;
+  }
+
+  @keyframes breathe {
+    from {
+      transform: scale(0.92);
+      opacity: 0.7;
+    }
+    to {
+      transform: scale(1.08);
+      opacity: 1;
+    }
+  }
+
+  @keyframes glow {
+    from {
+      opacity: 0.85;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes drift {
+    from {
+      transform: translate(-5px, 1px);
+    }
+    to {
+      transform: translate(6px, -2px);
+    }
   }
 </style>

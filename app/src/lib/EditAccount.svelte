@@ -38,68 +38,54 @@
   };
 </script>
 
-<Dialog>
-  <div class="card parchment" role="dialog" aria-modal="true" aria-labelledby="edit-title">
-    <form onsubmit={submit}>
-      <h2 id="edit-title" class="display">Edit {account.name}</h2>
-      <div class="preview" style:color={tintOf(color)}>
-        <AvatarIcon {icon} size={56} />
-      </div>
-      <label class="name">
-        <span class="typewriter">Name</span>
-        <input type="text" maxlength="32" bind:value={name} use:selectOnMount />
-      </label>
-      <div class="choices" role="radiogroup" aria-label="Icon">
-        {#each ICONS as option (option)}
-          <button
-            type="button"
-            class="icon-choice"
-            role="radio"
-            aria-checked={icon === option}
-            aria-label={ICON_LABELS[option]}
-            title={ICON_LABELS[option]}
-            style:color={tintOf(color)}
-            onclick={() => (icon = option)}
-          >
-            <AvatarIcon icon={option} size={26} />
-          </button>
-        {/each}
-      </div>
-      <div class="choices" role="radiogroup" aria-label="Color">
-        {#each COLORS as option (option)}
-          <button
-            type="button"
-            class="swatch"
-            role="radio"
-            aria-checked={color === option}
-            aria-label={option}
-            title={option}
-            style:background={tintOf(option)}
-            onclick={() => (color = option)}
-          ></button>
-        {/each}
-      </div>
-      <div class="row">
-        <button type="button" class="stamp-button quiet" onclick={oncancel}>Cancel</button>
-        <button type="submit" class="stamp-button" disabled={!name.trim()}>Save</button>
-      </div>
-    </form>
-  </div>
+<Dialog labelledby="edit-title" width={250}>
+  <form onsubmit={submit}>
+    <h2 id="edit-title" class="display">Edit {account.name}</h2>
+    <div class="preview" style:color={tintOf(color)}>
+      <AvatarIcon {icon} size={56} />
+    </div>
+    <label class="name">
+      <span class="typewriter">Name</span>
+      <input type="text" maxlength="32" bind:value={name} use:selectOnMount />
+    </label>
+    <div class="choices" role="radiogroup" aria-label="Icon">
+      {#each ICONS as option (option)}
+        <button
+          type="button"
+          class="icon-choice"
+          role="radio"
+          aria-checked={icon === option}
+          aria-label={ICON_LABELS[option]}
+          title={ICON_LABELS[option]}
+          style:color={tintOf(color)}
+          onclick={() => (icon = option)}
+        >
+          <AvatarIcon icon={option} size={26} />
+        </button>
+      {/each}
+    </div>
+    <div class="choices" role="radiogroup" aria-label="Color">
+      {#each COLORS as option (option)}
+        <button
+          type="button"
+          class="swatch"
+          role="radio"
+          aria-checked={color === option}
+          aria-label={option}
+          title={option}
+          style:background={tintOf(option)}
+          onclick={() => (color = option)}
+        ></button>
+      {/each}
+    </div>
+    <div class="row">
+      <button type="button" class="stamp-button quiet" onclick={oncancel}>Cancel</button>
+      <button type="submit" class="stamp-button" disabled={!name.trim()}>Save</button>
+    </div>
+  </form>
 </Dialog>
 
 <style>
-  .card {
-    width: 250px;
-    padding: 16px 16px 14px;
-  }
-
-  form {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 12px;
-  }
-
   h2 {
     margin: 0;
     font-size: 17px;

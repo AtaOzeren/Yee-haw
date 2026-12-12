@@ -11,9 +11,9 @@ Desktop data folder on macOS.
 |---|---|
 | What gets switched | Claude Desktop **and** Claude Code, together |
 | Platforms | macOS first, then Windows, then Linux (code is cross-platform from day one) |
-| Main interface | An app window, plus a menu bar panel for quick switches; the same engine is also a CLI |
+| Main interface | An app window, plus a menu bar menu that lists the accounts; the same engine is also a CLI |
 | Stack | Rust core + CLI, Tauri v2 tray app |
-| Tray click | Themed panel; right click opens a plain native menu |
+| Menu bar icon | One plain menu on either click: the accounts, Open Yee-haw, Quit Yee-haw |
 | Theme | Full western, Claude-style orange |
 | Accounts | Unlimited, named by the user; nothing hardcoded (see [Accounts](#accounts)) |
 | MCP server logins (Claude Code) | Shared by all accounts; only the Claude login switches |
@@ -50,8 +50,8 @@ Yee-haw/
 │   │   └── legacy.rs          finds claude-switch folders by pattern; no names hardcoded
 │   └── cli/                   clap: yeehaw switch | status | list | add | rename | remove,
 │                              and yeehaw-claude-<account> dispatch
-├── app/                       panel: Vite + TypeScript + Svelte 5 (standard Tauri layout)
-│   └── src-tauri/             tray icon, panel window, launch at login, accounts.toml watcher;
+├── app/                       board window: Vite + TypeScript + Svelte 5 (standard Tauri layout)
+│   └── src-tauri/             window, menu bar menu, launch at login, accounts.toml watcher;
 │                              calls yeehaw-core directly
 └── docs/
 ```
@@ -62,7 +62,7 @@ Why this shape:
   code compiles for all three platforms.
 - **Tauri v2**: uses the OS webview, so the app stays around 5–10 MB instead of
   Electron's 100+ MB, and a full western theme is plain HTML/CSS.
-- **Svelte 5**: compiles away, so the panel ships almost no framework runtime.
+- **Svelte 5**: compiles away, so the board ships almost no framework runtime.
 - **`SwitchTarget` and `Platform` traits**: Desktop and Code are two
   implementations of one interface, and each OS is one implementation of
   `Platform`. Adding Windows means adding a file, not editing `if` chains.
@@ -90,7 +90,7 @@ one user may call their accounts `a` and `b`, another `Work` and `Side Project`.
 - **Which Claude login is behind a name**: each account shows the email Claude
   Code reports (`oauthAccount.emailAddress`), captured whenever the account is
   active. If a slot's email changes (someone logged into a different Claude
-  account inside it), the panel points it out.
+  account inside it), the board points it out.
 - **First run, no old setup**: the account that is logged in now becomes the
   first account. The user names it; the Claude display name is offered as a
   suggestion.
@@ -195,7 +195,7 @@ or the Secret Service through the `keyring` crate.
 | Yee-haw's own work in a switch (excluding Claude quit/relaunch) | < 50 ms |
 | Panel open after first open | < 100 ms |
 | Idle CPU | 0 %: no polling; react to file-change and app launch/quit events |
-| Idle memory (tray app) | < 40 MB; the panel window is created on first open, then hidden, not rebuilt |
+| Idle memory (app) | < 40 MB; the window is hidden when closed, not rebuilt |
 | Installer size | < 15 MB |
 
 The switch is dominated by Claude Desktop shutting down and starting up, which
@@ -205,7 +205,7 @@ Yee-haw cannot speed up; the goal is to add nothing measurable on top.
 
 - **Palette**: Claude-style orange `#D97757` as the accent, saddle brown
   `#6B3E26`, dark leather `#2B1B12`, parchment `#F4E9D8`, dusty sand `#E3CFA8`.
-- **Board**: the panel is a notice board of weathered planks; textures are SVG
+- **Board**: the window is a notice board of weathered planks; textures are SVG
   filters, not image files.
 - **Type**: Rye (woodtype) for headings, Bitter (slab serif) for text,
   Courier Prime (typewriter) for emails, commands and status lines. All OFL,
@@ -216,10 +216,14 @@ Yee-haw cannot speed up; the goal is to add nothing measurable on top.
   stamp.
 - **Copy**: "Howdy, ata!", "Saddling up…", "Ridin' out as ahmet",
   "New rider in town" (add), "Run 'em out of town" (remove).
-- **Motion**: posters are pinned up one after another when the panel opens,
-  a tumbleweed rolls along the bottom while a request runs, and a switch
-  stamps the star onto the new poster in a puff of dust.
-  `prefers-reduced-motion` turns all of it off. No sound.
+- **Motion**: when the app starts, the posters are hung up one after another
+  and nailed; a tumbleweed rolls along the bottom while a request runs; a
+  switch stamps the star onto the new poster in a puff of dust; the sunset in
+  the corner breathes slowly. `prefers-reduced-motion` turns all of it off.
+  No sound.
+- **Corner scene**: a backlit cowboy against a desert sunset in the board's
+  bottom-right corner, fading into the planks.
+- **Pop-ups**: every dialog is a torn poster (one shared component).
 - **Icons**: the cowboy hat is the brand mark: the app icon is an orange hat
   on weathered planks with a sheriff star on the hatband, the menu bar shows
   the hat's silhouette. No Claude or Anthropic logo, and the README and About
@@ -257,15 +261,17 @@ Each phase ends with something usable.
   name and follows switches made in the terminal through a file watcher.
   Panel switches show progress, then the panel closes. `yeehaw-claude-*`
   commands point to the `yeehaw` next to the app when bundled, otherwise to
-  `~/.local/bin/yeehaw`. The panel can be designed in a plain browser with
+  `~/.local/bin/yeehaw`. The board can be designed in a plain browser with
   sample data: `npm --prefix app run dev`, then `http://localhost:1420/?state=ready`
-  (or `fresh`, `legacy`, `sessions`, `failure`; add `&window=main` for the app
-  window).
-- Since then, Yee-haw also opens as a regular app window: clicking it in
-  Finder, Launchpad or the Dock shows the same board, larger. The Dock icon is
-  there while the window is open; closing the window leaves Yee-haw in the
-  menu bar, and only Quit ends it. Launched at login, it starts quietly in the
-  menu bar.
+  (or `fresh`, `legacy`, `sessions`, `failure`).
+- Since then, Yee-haw opens as a regular app window: clicking it in Finder,
+  Launchpad or the Dock shows the board. The Dock icon is there while the
+  window is open; closing the window leaves Yee-haw in the menu bar, and only
+  Quit ends it. Launched at login, it starts quietly in the menu bar.
+- The menu bar panel was replaced by a plain menu (either click): every
+  account with a tick on the active one, then "Open Yee-haw" and "Quit
+  Yee-haw". Picking an account opens the window and asks "Ride as …?"; every
+  switch from the board is confirmed the same way.
 
 **Phase 3 — Western theme**
 - Design tokens, fonts, poster cards, animation, first-run

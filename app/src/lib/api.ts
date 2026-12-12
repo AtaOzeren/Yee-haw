@@ -19,7 +19,7 @@ export interface Account {
   hasDesktopData: boolean;
 }
 
-export type PanelState =
+export type BoardState =
   | { kind: "fresh"; claudeCodeEmail: string | null }
   | { kind: "legacyFound"; active: string | null; stored: string[]; claudeCodeEmail: string | null }
   | { kind: "ready"; accounts: Account[] };
@@ -51,7 +51,7 @@ export type CommandError =
   | { kind: "failed"; message: string };
 
 export const api = {
-  panelState: () => invoke<PanelState>("panel_state"),
+  boardState: () => invoke<BoardState>("board_state"),
   initAccount: (name: string) => invoke<void>("init_account", { name }),
   importSetup: (answers: ImportAnswers) => invoke<void>("import_setup", { answers }),
   switchAccount: (command: string, sessions: Sessions) =>
@@ -59,12 +59,8 @@ export const api = {
   addAccount: (name: string) => invoke<void>("add_account", { name }),
   editAccount: (edit: AccountEdit) => invoke<void>("edit_account", { edit }),
   removeAccount: (command: string) => invoke<void>("remove_account", { command }),
-  hidePanel: () => invoke<void>("hide_panel"),
   quit: () => invoke<void>("quit"),
 };
-
-/** The board shown in the app window, or in the panel under the menu bar icon. */
-export type BoardMode = "window" | "panel";
 
 /** The window was shown, or accounts changed elsewhere (for example in the terminal). */
 export async function onRefreshNeeded(callback: () => void): Promise<UnlistenFn> {
@@ -73,6 +69,11 @@ export async function onRefreshNeeded(callback: () => void): Promise<UnlistenFn>
     listen("accounts-changed", callback),
   ]);
   return () => unlisteners.forEach((unlisten) => unlisten());
+}
+
+/** An account was picked in the menu bar menu; the board asks before switching to it. */
+export function onRideRequested(callback: (command: string) => void): Promise<UnlistenFn> {
+  return listen<string>("ride-requested", (event) => callback(event.payload));
 }
 
 export function asCommandError(error: unknown): CommandError {

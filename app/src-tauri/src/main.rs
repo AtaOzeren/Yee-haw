@@ -1,5 +1,5 @@
-//! Yee-haw's app: a board window to switch, add, edit and remove accounts, and the same board in
-//! a panel under a menu bar icon for quick switches.
+//! Yee-haw's app: a board window to switch, add, edit and remove accounts, and a menu bar icon
+//! whose menu lists the accounts.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -7,7 +7,6 @@ mod commands;
 mod engine;
 mod events;
 mod main_window;
-mod panel;
 mod tray;
 mod watch;
 
@@ -31,22 +30,19 @@ fn main() -> ExitCode {
         .plugin(tauri_plugin_single_instance::init(
             |app, _arguments, _folder| main_window::show(app),
         ))
-        .plugin(tauri_plugin_positioner::init())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             Some(vec![BACKGROUND_FLAG]),
         ))
         .manage(engine)
-        .manage(panel::PanelVisibility::default())
         .invoke_handler(tauri::generate_handler![
-            commands::panel_state,
+            commands::board_state,
             commands::init_account,
             commands::import_setup,
             commands::switch_account,
             commands::add_account,
             commands::edit_account,
             commands::remove_account,
-            commands::hide_panel,
             commands::quit,
         ])
         .setup(|app| {
@@ -60,10 +56,7 @@ fn main() -> ExitCode {
             }
             Ok(())
         })
-        .on_window_event(|window, event| {
-            panel::on_window_event(window, event);
-            main_window::on_window_event(window, event);
-        })
+        .on_window_event(main_window::on_window_event)
         .build(tauri::generate_context!());
     let app = match app {
         Ok(app) => app,

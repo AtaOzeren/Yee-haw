@@ -10,14 +10,13 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "macOSPrivateApi": true,
     "windows": [
       {
         "label": "main",
         "title": "Yee-haw",
         "url": "index.html",
-        "width": 700,
-        "height": 600,
+        "width": 940,
+        "height": 640,
         "minWidth": 380,
         "minHeight": 480,
         "visible": false,
@@ -25,20 +24,6 @@
         "center": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true
-      },
-      {
-        "label": "panel",
-        "title": "Yee-haw",
-        "url": "index.html",
-        "width": 340,
-        "height": 500,
-        "visible": false,
-        "decorations": false,
-        "transparent": true,
-        "resizable": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "shadow": true
       }
     ],
     "security": {
