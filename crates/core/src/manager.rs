@@ -290,6 +290,16 @@ impl AccountManager {
         Ok(self.load()?.active().clone())
     }
 
+    /// The Claude account Claude Code is logged into now, as shown to someone setting up.
+    pub fn claude_code_email(&self) -> Result<Option<String>> {
+        Ok(self
+            .code_target()
+            .active_profile()?
+            .as_ref()
+            .and_then(claude_code::email)
+            .map(str::to_owned))
+    }
+
     pub fn running_claude_code_sessions(&self) -> Result<Vec<u32>> {
         self.system.processes.claude_code_sessions()
     }
