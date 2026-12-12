@@ -2,3 +2,29 @@
 //!
 //! Every rule about accounts and switching lives here; the CLI and the app only
 //! translate user input into calls to this crate.
+
+pub mod accounts;
+mod binding;
+pub mod claude_code;
+pub mod commands;
+mod desktop;
+mod error;
+mod fs_util;
+mod hex;
+pub mod legacy;
+mod locations;
+mod lock;
+mod manager;
+pub mod platform;
+mod switcher;
+mod target;
+#[cfg(test)]
+mod test_support;
+
+pub use error::{Error, Result};
+pub use locations::{Environment, Locations};
+pub use manager::{
+    AccountChange, AccountManager, AccountSummary, Destination, DoctorReport, ImportReport,
+    OwnerQuestion, RemovedAccount, SessionPolicy, SetupQuestions, SetupState, SwitchOutcome,
+    SwitchRequest,
+};

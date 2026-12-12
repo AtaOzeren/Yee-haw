@@ -9,7 +9,18 @@ license = "MIT"
 rust-version = "1.100"
 
 [workspace.dependencies]
+yeehaw-core = { path = "crates/core" }
+anyhow = "1"
 clap = { version = "4", features = ["derive"] }
+deunicode = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
+toml = "0.9"
+unicode-normalization = "0.1"
+uuid = { version = "1", features = ["v4", "serde"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -17,3 +28,13 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
+# An application, not a published library: errors are described on the error type, and
+# `#[must_use]` on every getter would be noise.
+missing_errors_doc = "allow"
+must_use_candidate = "allow"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

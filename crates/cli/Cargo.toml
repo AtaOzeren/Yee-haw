@@ -11,6 +11,8 @@ name = "yeehaw"
 path = "src/main.rs"
 
 [dependencies]
+yeehaw-core.workspace = true
+anyhow.workspace = true
 clap.workspace = true
 
 [lints]

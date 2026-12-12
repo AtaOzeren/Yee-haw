@@ -1,6 +1,8 @@
 # rust-toolchain.toml pins the compiler; rustup installs it on first use.
 
-.PHONY: build test lint fmt check
+INSTALL_DIR ?= $(HOME)/.local/bin
+
+.PHONY: build test lint fmt check install
 
 build:
 	cargo build --workspace --release
@@ -16,3 +18,9 @@ fmt:
 	cargo fmt --all
 
 check: lint test
+
+# Account commands (yeehaw-claude-<account>) are links to the installed binary;
+# run `yeehaw doctor` after moving it.
+install: build
+	mkdir -p $(INSTALL_DIR)
+	install -m 755 target/release/yeehaw $(INSTALL_DIR)/yeehaw
