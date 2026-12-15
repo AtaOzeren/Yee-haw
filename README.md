@@ -2,7 +2,7 @@
 
 Switch Claude Desktop and Claude Code between your accounts in one click.
 
-![The Yee-haw board: a wanted poster for every account, a cowboy against the sunset](docs/images/board.png)
+![The Yee-haw board: a wanted poster for every account, a cowboy against the sunset](.github/images/board.png)
 
 Yee-haw keeps several Claude accounts on one Mac. Pick an account's poster, or pick it in the
 menu bar, and Claude Desktop restarts as that account while Claude Code switches with it. Every
@@ -98,7 +98,7 @@ The window can also be designed in a plain browser with sample accounts:
 
 ## About
 
-![The About page, printed as The Yee-haw Gazette](docs/images/about.png)
+![The About page, printed as The Yee-haw Gazette](.github/images/about.png)
 
 Made by Ata Özeren: [ataozeren.com](https://www.ataozeren.com/) ·
 [GitHub](https://github.com/AtaOzeren) ·
