@@ -9,7 +9,9 @@ pub(crate) fn encode(bytes: &[u8]) -> String {
     text
 }
 
-/// Returns `None` unless the whole text is pairs of hex digits.
+/// Returns `None` unless the whole text is pairs of hex digits. Only the macOS Keychain hands
+/// values back in hex, so other systems build it for the tests alone.
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn decode(text: &str) -> Option<Vec<u8>> {
     if text.is_empty() || !text.len().is_multiple_of(2) {
         return None;
