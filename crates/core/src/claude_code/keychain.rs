@@ -55,7 +55,7 @@ mod tests {
     fn environment() -> Environment {
         Environment {
             home: PathBuf::from("/Users/test"),
-            user: Some("ataozeren".to_owned()),
+            user: Some("rider".to_owned()),
             claude_config_dir: None,
             secure_storage_config_dir: None,
         }
@@ -65,7 +65,7 @@ mod tests {
     fn default_item_matches_claude_code() {
         let item = credentials_item(&environment());
         assert_eq!(item.service, "Claude Code-credentials");
-        assert_eq!(item.account, "ataozeren");
+        assert_eq!(item.account, "rider");
     }
 
     #[test]
@@ -121,7 +121,7 @@ mod tests {
 
     #[test]
     fn unusual_user_names_fall_back() {
-        for user in [None, Some(String::new()), Some("ata özeren".to_owned())] {
+        for user in [None, Some(String::new()), Some("rider çöl".to_owned())] {
             let environment = Environment {
                 user,
                 ..environment()

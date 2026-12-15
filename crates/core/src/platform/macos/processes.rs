@@ -148,21 +148,21 @@ mod tests {
   500     1 /Applications/Claude.app/Contents/MacOS/Claude
   501   500 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)
   502   500 /Applications/Claude.app/Contents/Helpers/disclaimer
-  503   502 /Users/ata/Library/Application Support/Claude/claude-code-fixed/a/claude.app/Contents/MacOS/claude
+  503   502 /Users/rider/Library/Application Support/Claude/claude-code-fixed/a/claude.app/Contents/MacOS/claude
   504   503 /bin/zsh
-  505   504 /Users/ata/.local/bin/yeehaw
+  505   504 /Users/rider/.local/bin/yeehaw
   600     1 /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal
   601   600 /bin/zsh
-  602   601 /Users/ata/.nvm/versions/node/v22/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe
-  603   601 /Users/ata/.local/share/claude/versions/2.1.278
+  602   601 /Users/rider/.nvm/versions/node/v22/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe
+  603   601 /Users/rider/.local/share/claude/versions/2.1.278
   604   601 /opt/homebrew/Caskroom/claude-code/2.1.0/claude
-  605   601 /Users/ata/.local/bin/yeehaw
+  605   601 /Users/rider/.local/bin/yeehaw
 ";
 
     fn processes() -> ClaudeProcesses {
         ClaudeProcesses {
             desktop_app_dir: PathBuf::from("/Applications/Claude.app"),
-            desktop_data_dir: PathBuf::from("/Users/ata/Library/Application Support/Claude"),
+            desktop_data_dir: PathBuf::from("/Users/rider/Library/Application Support/Claude"),
         }
     }
 

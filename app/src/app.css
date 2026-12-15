@@ -14,8 +14,8 @@
 @import "@fontsource/courier-prime/latin-ext-700.css";
 
 :root {
-  /* The frontier palette. Every color Yee-haw paints with comes from here; docs/DESIGN.md
-     lists the families and what each color is for. Add a color there before using it. */
+  /* The frontier palette: desert sand, worn leather, canyon rock and sunset. Every color
+     Yee-haw paints with comes from here; add a new color here before using it. */
 
   /* Desert sand */
   --parchment: #f4e9d8;

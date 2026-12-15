@@ -4,3 +4,11 @@
 /app/dist
 # Copies of the CLI that `make dist` puts into the app bundle
 /app/src-tauri/binaries
+
+# Notes and tool settings that stay on the owner's computer
+/CLAUDE.md
+/.claude/
+/.playwright-mcp/
+/docs/PLAN.md
+/docs/phase-0-findings.md
+/docs/DESIGN.md

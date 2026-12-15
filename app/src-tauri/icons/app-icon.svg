@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Yee-haw's app icon: a cowboy hat against a desert sunset. Colors from docs/DESIGN.md.
+  <!-- Yee-haw's app icon: a cowboy hat against a desert sunset, in the colors of
+       the frontier palette in app/src/app.css.
        The squircle is the 824-pixel macOS icon body centered on the 1024 canvas. -->
   <defs>
     <linearGradient id="sky" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">

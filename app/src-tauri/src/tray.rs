@@ -149,7 +149,7 @@ mod tests {
 
     #[test]
     fn long_names_are_cut_after_six_characters() {
-        assert_eq!(menu_bar_title("ahmet.cetinkaya"), "ahmet.…");
+        assert_eq!(menu_bar_title("deputy.morgan"), "deputy…");
         assert_eq!(menu_bar_title("Zeyneps"), "Zeynep…");
     }
 
