@@ -2,7 +2,8 @@
 //! open; closing it leaves Yee-haw in the menu bar.
 
 use crate::{
-    events::{RIDE_REQUESTED, SHOWN},
+    commands::RideTrouble,
+    events::{RIDE_TROUBLE, SHOWN},
     report,
 };
 use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent};
@@ -24,12 +25,13 @@ pub fn show(app: &AppHandle) {
     report(app.emit_to(MAIN, SHOWN, ()), "telling the window it opened");
 }
 
-/// Opens the window and asks there whether to switch to the account with this command name.
-pub fn ask_to_ride(app: &AppHandle, command: &str) {
+/// Opens the window to sort out a switch picked in the menu bar menu: answer the question about
+/// running Claude Code sessions, or read what went wrong.
+pub fn show_ride_trouble(app: &AppHandle, trouble: &RideTrouble) {
     show(app);
     report(
-        app.emit_to(MAIN, RIDE_REQUESTED, command),
-        "asking the window to confirm the switch",
+        app.emit_to(MAIN, RIDE_TROUBLE, trouble),
+        "telling the window about the switch",
     );
 }
 

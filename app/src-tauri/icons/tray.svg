@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44">
+  <!-- The menu bar icon: the hat from AvatarIcon.svelte as a black template image, centered on
+       both axes of the 44-pixel canvas. -->
+  <g transform="translate(2.64 1.82) scale(1.21)">
+    <path
+      d="M9.3 16.4C9.4 13.6 10.2 10.1 12 9c1.3-.9 2.4 1.2 4 1.2s2.7-2.1 4-1.2c1.8 1.1 2.6 4.6 2.7 7.4Z"
+    />
+    <path d="M9.25 18h13.5l.05 3.8H9.2Z" />
+    <path
+      d="M2 18.2c2.6 2.4 7 3.4 14 3.4s11.4-1 14-3.4c-.4 3.6-5 6.4-14 6.4S2.4 21.8 2 18.2Z"
+    />
+  </g>
+</svg>

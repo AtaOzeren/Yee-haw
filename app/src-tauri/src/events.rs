@@ -6,6 +6,6 @@ pub const SHOWN: &str = "shown";
 /// Sent when `accounts.toml` changes, for example after a switch in the terminal.
 pub const ACCOUNTS_CHANGED: &str = "accounts-changed";
 
-/// Sent to the window with an account's command name when it is picked in the menu bar menu,
-/// so the window asks "Ride as …?" before switching.
-pub const RIDE_REQUESTED: &str = "ride-requested";
+/// Sent with a `RideTrouble` when a switch picked in the menu bar menu needs an answer or went
+/// wrong; the window opens to show it.
+pub const RIDE_TROUBLE: &str = "ride-trouble";

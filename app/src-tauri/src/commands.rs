@@ -1,9 +1,10 @@
 //! What the board window can ask for. Every command runs on a worker thread: switching waits for
 //! Claude Desktop to quit, which must not freeze the window.
 
-use crate::{engine::Engine, tray};
+use crate::{engine::Engine, links::Link, tray};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
+use tauri_plugin_opener::OpenerExt;
 use yeehaw_core::{
     AccountEdit, AccountManager, AccountSummary, Destination, Error, OwnerQuestion, SessionPolicy,
     SetupQuestions, SetupState, SwitchOutcome, SwitchRequest,
@@ -64,6 +65,49 @@ impl From<AccountSummary> for AccountView {
 pub struct SwitchView {
     account: String,
     relaunch_error: Option<String>,
+}
+
+/// What the window shows after a switch picked in the menu bar menu, when it needs an answer
+/// or went wrong. A switch that went well needs no window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum RideTrouble {
+    /// Claude Code sessions are running: the board asks before switching anyway.
+    ClaudeCodeRunning {
+        command: String,
+        count: usize,
+    },
+    Failed {
+        message: String,
+    },
+    /// Switched, but Claude Desktop did not start again.
+    RelaunchFailed {
+        account: String,
+        error: String,
+    },
+}
+
+impl RideTrouble {
+    fn of(command: String, outcome: CommandResult<SwitchView>) -> Option<Self> {
+        match outcome {
+            Ok(SwitchView {
+                relaunch_error: None,
+                ..
+            }) => None,
+            Ok(SwitchView {
+                account,
+                relaunch_error: Some(error),
+            }) => Some(Self::RelaunchFailed { account, error }),
+            Err(CommandError::ClaudeCodeRunning { count }) => {
+                Some(Self::ClaudeCodeRunning { command, count })
+            }
+            Err(CommandError::Failed { message }) => Some(Self::Failed { message }),
+        }
+    }
 }
 
 /// Running Claude Code sessions get their own error so the board can ask before trying again.
@@ -209,6 +253,16 @@ pub async fn switch_account(app: AppHandle, choice: SwitchChoice) -> CommandResu
     .await
 }
 
+/// Switches to the account picked in the menu bar menu without asking first. Running Claude
+/// Code sessions stop the switch, so the board can ask about them.
+pub async fn switch_from_menu_bar(app: AppHandle, command: String) -> Option<RideTrouble> {
+    let choice = SwitchChoice {
+        command: command.clone(),
+        sessions: Sessions::Refuse,
+    };
+    RideTrouble::of(command, switch_account(app, choice).await)
+}
+
 /// Quitting Claude Desktop ends every process it started; an app launched from Claude's own
 /// terminal (for example during development) would be stopped halfway through the switch.
 fn refuse_when_started_by_desktop(
@@ -260,6 +314,16 @@ pub async fn edit_account(app: AppHandle, edit: Edit) -> CommandResult<()> {
 #[tauri::command]
 pub async fn remove_account(app: AppHandle, command: String) -> CommandResult<()> {
     changing(app, move |manager| manager.remove(&command).map(|_| ())).await
+}
+
+/// Opens one of the About page's links in the browser.
+#[tauri::command]
+pub async fn open_link(app: AppHandle, link: Link) -> CommandResult<()> {
+    app.opener()
+        .open_url(link.url(), None::<&str>)
+        .map_err(|error| CommandError::Failed {
+            message: format!("{} could not be opened: {error}", link.url()),
+        })
 }
 
 #[tauri::command]
@@ -403,5 +467,69 @@ mod tests {
     #[test]
     fn missing_active_name_is_an_error() {
         assert!(answers(None).active_account_name(&[]).is_err());
+    }
+
+    fn ride_trouble(outcome: CommandResult<SwitchView>) -> Option<RideTrouble> {
+        RideTrouble::of("ahmet".to_owned(), outcome)
+    }
+
+    #[test]
+    fn a_menu_bar_switch_that_went_well_needs_no_window() {
+        let switched = SwitchView {
+            account: "ahmet".to_owned(),
+            relaunch_error: None,
+        };
+        assert_eq!(ride_trouble(Ok(switched)), None);
+    }
+
+    #[test]
+    fn a_menu_bar_switch_reports_its_trouble() {
+        let not_relaunched = SwitchView {
+            account: "ahmet".to_owned(),
+            relaunch_error: Some("timed out".to_owned()),
+        };
+        assert_eq!(
+            ride_trouble(Ok(not_relaunched)),
+            Some(RideTrouble::RelaunchFailed {
+                account: "ahmet".to_owned(),
+                error: "timed out".to_owned()
+            })
+        );
+        assert_eq!(
+            ride_trouble(Err(CommandError::ClaudeCodeRunning { count: 2 })),
+            Some(RideTrouble::ClaudeCodeRunning {
+                command: "ahmet".to_owned(),
+                count: 2
+            })
+        );
+        let failed = CommandError::Failed {
+            message: "no such account".to_owned(),
+        };
+        assert_eq!(
+            ride_trouble(Err(failed)),
+            Some(RideTrouble::Failed {
+                message: "no such account".to_owned()
+            })
+        );
+    }
+
+    #[test]
+    fn ride_trouble_matches_the_typescript_type() {
+        let running = RideTrouble::ClaudeCodeRunning {
+            command: "ahmet".to_owned(),
+            count: 1,
+        };
+        assert_eq!(
+            serde_json::to_value(running).unwrap(),
+            json!({"kind": "claudeCodeRunning", "command": "ahmet", "count": 1})
+        );
+        let not_relaunched = RideTrouble::RelaunchFailed {
+            account: "ahmet".to_owned(),
+            error: "timed out".to_owned(),
+        };
+        assert_eq!(
+            serde_json::to_value(not_relaunched).unwrap(),
+            json!({"kind": "relaunchFailed", "account": "ahmet", "error": "timed out"})
+        );
     }
 }

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Yee-haw's app icon: a cowboy hat against a desert sunset. Colors from docs/DESIGN.md.
+       The squircle is the 824-pixel macOS icon body centered on the 1024 canvas. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F6B46A" />
+      <stop offset="0.5" stop-color="#D97757" />
+      <stop offset="1" stop-color="#9A3324" />
+    </linearGradient>
+    <radialGradient id="sun" cx="512" cy="470" r="250" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF1C4" />
+      <stop offset="0.6" stop-color="#FFD585" />
+      <stop offset="1" stop-color="#F6B46A" />
+    </radialGradient>
+    <clipPath id="squircle">
+      <rect x="100" y="100" width="824" height="824" rx="185" />
+    </clipPath>
+    <path
+      id="crown"
+      d="M357 640 358 470C362 400 385 340 425 325c30-10 55 27 87 30 32-3 57-40 87-30 40 15 63 75 67 145l1 170Z"
+    />
+    <clipPath id="crown-clip">
+      <use href="#crown" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#squircle)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#sky)" />
+    <circle cx="512" cy="470" r="236" fill="url(#sun)" />
+    <!-- Mesas on the horizon, then the ground -->
+    <path
+      d="M100 812h96l18-44h84l18 44h232l22-58h104l22 58h228v112H100Z"
+      fill="#5A2A1C"
+      opacity="0.55"
+    />
+    <path d="M100 846c140-22 270-6 412-12s290 8 412-10V924H100Z" fill="#2B1B12" />
+    <!-- The hat: crown, rust hatband, brim -->
+    <use href="#crown" fill="#2B1B12" />
+    <rect x="340" y="498" width="344" height="38" fill="#B9573A" clip-path="url(#crown-clip)" />
+    <path
+      d="M190 540c50 50 140 70 167 67h310c27 3 117-17 167-67-4 100-134 148-322 148S194 640 190 540Z"
+      fill="#2B1B12"
+    />
+  </g>
+</svg>
