@@ -1,7 +1,8 @@
 name: Release
 
-# Pushing a tag such as v0.1.0 builds the universal macOS app and opens a draft release with its
-# DMG. Nothing is published until the owner reviews the draft and presses Publish.
+# A new tag such as v0.1.0 builds the universal macOS app and attaches its DMG to the tag's
+# release. A tag pushed from git gets a draft release that waits for the owner to publish it; a
+# release published on GitHub's Releases page creates its tag itself and gets the DMG added.
 on:
   push:
     tags: ["v*"]
@@ -27,12 +28,17 @@ jobs:
           fi
       - run: make check
       - run: make dist
-      - name: Draft the release
+      - name: Attach the DMG to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" target/universal-apple-darwin/release/bundle/dmg/*.dmg \
-            --draft \
-            --title "Yee-haw ${GITHUB_REF_NAME#v}" \
-            --notes-file .github/release-notes.md \
-            --generate-notes
+          dmg=$(ls target/universal-apple-darwin/release/bundle/dmg/*.dmg)
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$dmg" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$dmg" \
+              --draft \
+              --title "Yee-haw ${GITHUB_REF_NAME#v}" \
+              --notes-file .github/release-notes.md \
+              --generate-notes
+          fi
