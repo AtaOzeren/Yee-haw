@@ -203,10 +203,11 @@ Yee-haw cannot speed up; the goal is to add nothing measurable on top.
 
 ## Design direction (full western)
 
-- **Palette**: Claude-style orange `#D97757` as the accent, saddle brown
-  `#6B3E26`, dark leather `#2B1B12`, parchment `#F4E9D8`, dusty sand `#E3CFA8`.
-- **Board**: the window is a notice board of weathered planks; textures are SVG
-  filters, not image files.
+- **Palette**: the frontier palette in [DESIGN.md](DESIGN.md): desert sand,
+  worn leather, canyon rock and sunset, with Claude-style orange `#D97757` as
+  the accent. No other colors.
+- **Board**: the posters hang against a plain canyon-at-dusk gradient; textures
+  are SVG filters, not image files.
 - **Type**: Rye (woodtype) for headings, Bitter (slab serif) for text,
   Courier Prime (typewriter) for emails, commands and status lines. All OFL,
   bundled through npm (`@fontsource`), never fetched at runtime.
@@ -222,12 +223,14 @@ Yee-haw cannot speed up; the goal is to add nothing measurable on top.
   the corner breathes slowly. `prefers-reduced-motion` turns all of it off.
   No sound.
 - **Corner scene**: a backlit cowboy against a desert sunset in the board's
-  bottom-right corner, fading into the planks.
+  bottom-right corner, fading into the canyon.
 - **Pop-ups**: every dialog is a torn poster (one shared component).
-- **Icons**: the cowboy hat is the brand mark: the app icon is an orange hat
-  on weathered planks with a sheriff star on the hatband, the menu bar shows
-  the hat's silhouette. No Claude or Anthropic logo, and the README and About
-  screen say the app is not affiliated with Anthropic.
+- **About**: its own page, printed as "The Yee-haw Gazette": the app, its
+  maker and a coffee ad; every link opens in the browser.
+- **Icons**: the cowboy hat is the brand mark: the app icon is a dark hat
+  silhouette against a desert sunset, the menu bar shows the hat's
+  silhouette. No Claude or Anthropic logo, and the README says the app is
+  not affiliated with Anthropic.
 
 ## Roadmap
 
@@ -270,15 +273,16 @@ Each phase ends with something usable.
   Quit ends it. Launched at login, it starts quietly in the menu bar.
 - The menu bar panel was replaced by a plain menu (either click): every
   account with a tick on the active one, then "Open Yee-haw" and "Quit
-  Yee-haw". Picking an account opens the window and asks "Ride as …?"; every
-  switch from the board is confirmed the same way.
+  Yee-haw". Picking an account switches to it straight away, without opening
+  the window; the window opens only when running Claude Code sessions need an
+  answer or the switch fails. A switch from the board asks "Ride as …?" first.
 
 **Phase 3 — Western theme**
 - Design tokens, fonts, poster cards, animation, first-run
   "First ride" onboarding that runs the legacy import.
 - Status: done. Icons and colors are stored per account in `accounts.toml`
-  (older files get defaults); an About card carries the license and the
-  not-affiliated notice.
+  (older files get defaults); the About page carries the license and the
+  maker's links.
 
 **Phase 4 — macOS release**
 - Universal build (Apple Silicon + Intel), GitHub Releases, README,

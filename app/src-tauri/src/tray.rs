@@ -1,7 +1,7 @@
 //! The menu bar icon: the active account's name next to a hat, and a menu (on either click)
 //! that lists every account, opens the window and quits.
 
-use crate::{engine::Engine, main_window};
+use crate::{commands, engine::Engine, main_window};
 use tauri::{
     AppHandle, Manager, Wry,
     image::Image,
@@ -15,6 +15,9 @@ const MENU_OPEN: &str = "open";
 const MENU_QUIT: &str = "quit";
 /// Account items carry the account's command name after this prefix.
 const ACCOUNT_ITEM_PREFIX: &str = "account:";
+/// The menu bar shows at most this many characters of the active account's name, so a long
+/// name does not push other menu bar items aside. The menu and the tooltip show all of it.
+const MENU_BAR_NAME_MAX_CHARS: usize = 6;
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     TrayIconBuilder::with_id(TRAY_ID)
@@ -27,7 +30,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Picking an account opens the window and asks "Ride as …?" there; nothing switches unasked.
+/// Picking an account switches to it straight away.
 fn on_menu_item(app: &AppHandle, id: &str) {
     match id {
         MENU_OPEN => main_window::show(app),
@@ -36,10 +39,21 @@ fn on_menu_item(app: &AppHandle, id: &str) {
             if let Some(command) = id.strip_prefix(ACCOUNT_ITEM_PREFIX) {
                 // The menu ticks a clicked item by itself; rebuilding it shows the truth again.
                 refresh(app);
-                main_window::ask_to_ride(app, command);
+                ride(app, command.to_owned());
             }
         }
     }
+}
+
+/// Switches in the background; the window opens only when the switch needs an answer or went
+/// wrong.
+fn ride(app: &AppHandle, command: String) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Some(trouble) = commands::switch_from_menu_bar(app.clone(), command).await {
+            main_window::show_ride_trouble(&app, &trouble);
+        }
+    });
 }
 
 /// Puts the active account's name next to the icon and rebuilds the menu, or shows a warning
@@ -57,9 +71,9 @@ pub fn refresh(app: &AppHandle) {
             let active = accounts
                 .iter()
                 .find(|summary| summary.active)
-                .map(|summary| summary.account.name.to_string());
-            let tooltip = format!("Yee-haw: {}", active.as_deref().unwrap_or("no account"));
-            (active, tooltip, accounts)
+                .map(|summary| summary.account.name.as_str());
+            let tooltip = format!("Yee-haw: {}", active.unwrap_or("no account"));
+            (active.map(menu_bar_title), tooltip, accounts)
         }
         Err(Error::NotInitialized) => (None, "Yee-haw: not set up yet".to_owned(), Vec::new()),
         Err(error) => (
@@ -76,6 +90,16 @@ pub fn refresh(app: &AppHandle) {
     if let Err(error) = updated {
         eprintln!("Yee-haw: updating the menu bar failed: {error}");
     }
+}
+
+/// An account name as the menu bar shows it: cut after a few characters, with "…" in place of
+/// the rest.
+fn menu_bar_title(name: &str) -> String {
+    if name.chars().count() <= MENU_BAR_NAME_MAX_CHARS {
+        return name.to_owned();
+    }
+    let kept: String = name.chars().take(MENU_BAR_NAME_MAX_CHARS).collect();
+    format!("{}…", kept.trim_end())
 }
 
 fn build_menu(app: &AppHandle, accounts: &[AccountSummary]) -> tauri::Result<Menu<Wry>> {
@@ -111,4 +135,31 @@ fn build_menu(app: &AppHandle, accounts: &[AccountSummary]) -> tauri::Result<Men
         None::<&str>,
     )?)?;
     Ok(menu)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_names_are_shown_whole() {
+        assert_eq!(menu_bar_title("Ata"), "Ata");
+        assert_eq!(menu_bar_title("Zeynep"), "Zeynep");
+    }
+
+    #[test]
+    fn long_names_are_cut_after_six_characters() {
+        assert_eq!(menu_bar_title("ahmet.cetinkaya"), "ahmet.…");
+        assert_eq!(menu_bar_title("Zeyneps"), "Zeynep…");
+    }
+
+    #[test]
+    fn cuts_count_characters_not_bytes() {
+        assert_eq!(menu_bar_title("Işıkçığım"), "Işıkçı…");
+    }
+
+    #[test]
+    fn a_cut_drops_the_space_before_the_ellipsis() {
+        assert_eq!(menu_bar_title("Ahmet Yılmaz"), "Ahmet…");
+    }
 }

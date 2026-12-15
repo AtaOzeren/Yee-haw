@@ -6,6 +6,7 @@
 mod commands;
 mod engine;
 mod events;
+mod links;
 mod main_window;
 mod tray;
 mod watch;
@@ -34,6 +35,7 @@ fn main() -> ExitCode {
             MacosLauncher::LaunchAgent,
             Some(vec![BACKGROUND_FLAG]),
         ))
+        .plugin(tauri_plugin_opener::init())
         .manage(engine)
         .invoke_handler(tauri::generate_handler![
             commands::board_state,
@@ -43,6 +45,7 @@ fn main() -> ExitCode {
             commands::add_account,
             commands::edit_account,
             commands::remove_account,
+            commands::open_link,
             commands::quit,
         ])
         .setup(|app| {
