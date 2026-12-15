@@ -2,3 +2,5 @@
 .DS_Store
 /app/node_modules
 /app/dist
+# Copies of the CLI that `make dist` puts into the app bundle
+/app/src-tauri/binaries

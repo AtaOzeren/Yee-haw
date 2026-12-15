@@ -286,9 +286,14 @@ Each phase ends with something usable.
 
 **Phase 4 — macOS release**
 - Universal build (Apple Silicon + Intel), GitHub Releases, README,
-  disclaimer, Gatekeeper note for unsigned builds.
-- Status: postponed until the owner's own changes are in. The MIT `LICENSE`
-  file is added; Homebrew moved to Later.
+  Gatekeeper note for unsigned builds.
+- Status: done. `make dist` builds the universal app with the `yeehaw` CLI
+  inside, signed ad hoc, packed in a DMG. Pushing a `v*` tag runs
+  `.github/workflows/release.yml`, which checks the tag against the app
+  version, runs `make check` and `make dist`, and opens a draft release for
+  the owner to publish. The README covers install, the first-launch
+  Gatekeeper steps, the terminal commands and building from source. The MIT
+  `LICENSE` file is added; Homebrew moved to Later.
 
 **Phase 5 — Windows**
 - `windows.rs`: `%APPDATA%\Claude`, process handling, Credential Manager,
