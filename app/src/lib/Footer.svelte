@@ -1,13 +1,20 @@
 <script lang="ts">
   import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
   import { onMount } from "svelte";
-  import { api } from "./api";
 
   interface Props {
+    /** Opens the new rider dialog; null while there is no board of accounts to add one to. */
+    onnewrider: (() => void) | null;
+    /** True while a request runs, so no rider is added meanwhile. */
+    disabled: boolean;
+    /** True while the About page is open, so its link is marked as the current page. */
+    aboutShown: boolean;
     onabout: () => void;
+    /** Asks before Yee-haw quits. */
+    onquit: () => void;
   }
 
-  let { onabout }: Props = $props();
+  let { onnewrider, disabled, aboutShown, onabout, onquit }: Props = $props();
 
   let launchAtLogin = $state(false);
   let problem = $state<string | null>(null);
@@ -48,8 +55,11 @@
     Launch at login
   </button>
   <div class="links">
-    <button onclick={onabout}>About</button>
-    <button onclick={() => api.quit()}>Quit</button>
+    {#if onnewrider}
+      <button {disabled} onclick={onnewrider}>New rider</button>
+    {/if}
+    <button aria-current={aboutShown ? "page" : undefined} onclick={onabout}>About</button>
+    <button onclick={onquit}>Quit</button>
   </div>
 </footer>
 
@@ -140,7 +150,8 @@
     gap: 14px;
   }
 
-  .links button:hover {
+  .links button[aria-current="page"],
+  .links button:hover:not(:disabled) {
     color: var(--orange);
   }
 

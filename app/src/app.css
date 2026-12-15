@@ -1,5 +1,5 @@
-/* Yee-haw: a frontier notice board. Wanted posters on weathered planks, woodtype headings,
-   typewriter details, Claude-style orange as the ink that matters. */
+/* Yee-haw: a frontier notice board. Wanted posters against a canyon at dusk, woodtype
+   headings, typewriter details, Claude-style orange as the ink that matters. */
 
 /* Latin and Latin Extended only: English text plus names in Turkish and other European languages. */
 @import "@fontsource/rye/latin-400.css";
@@ -14,18 +14,33 @@
 @import "@fontsource/courier-prime/latin-ext-700.css";
 
 :root {
-  /* Palette */
-  --orange: #d97757;
-  --orange-deep: #b9573a;
-  --saddle: #6b3e26;
+  /* The frontier palette. Every color Yee-haw paints with comes from here; docs/DESIGN.md
+     lists the families and what each color is for. Add a color there before using it. */
+
+  /* Desert sand */
+  --parchment: #f4e9d8;
+  --sand: #e3cfa8;
+  --parchment-shade: var(--sand);
+  --dune: #c9a777;
+
+  /* Worn leather */
+  --leather-deep: #1a110c;
   --leather: #2b1b12;
   --leather-light: #3d2618;
-  --plank: #4a2e1d;
-  --parchment: #f4e9d8;
-  --parchment-shade: #e3cfa8;
-  --ink: #2b1b12;
+  --saddle: #6b3e26;
+  --ink: var(--leather);
   --ink-faded: #6f5340;
-  --sand: #e3cfa8;
+
+  /* Canyon rock */
+  --canyon-shadow: #2a1a14;
+  --canyon-wall: #38211a;
+  --canyon-red: #5a2a1c;
+  --mesa: #8a4a2c;
+  --orange-deep: #b9573a;
+
+  /* Sunset */
+  --orange: #d97757;
+  --gold: #f6b46a;
   --brick: #9a3324;
 
   /* Account colors, dark enough to read on parchment */

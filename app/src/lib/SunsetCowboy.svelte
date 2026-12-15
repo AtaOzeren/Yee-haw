@@ -11,7 +11,7 @@
         <stop offset="0.28" stop-color="#f6b46a" />
         <stop offset="0.55" stop-color="#d97757" stop-opacity="0.85" />
         <stop offset="0.8" stop-color="#9a3324" stop-opacity="0.45" />
-        <stop offset="1" stop-color="#4a2e1d" stop-opacity="0" />
+        <stop offset="1" stop-color="#5a2a1c" stop-opacity="0" />
       </radialGradient>
       <radialGradient id="sunset-halo" cx="168" cy="158" r="92" gradientUnits="userSpaceOnUse">
         <stop offset="0" stop-color="#fff1c4" stop-opacity="0.95" />
@@ -110,7 +110,7 @@
 </div>
 
 <style>
-  /* Fades softly into the planks toward the board's middle; fullest around the sun. */
+  /* Fades softly into the canyon toward the board's middle; fullest around the sun. */
   .scene {
     width: clamp(240px, 46vw, 430px);
     aspect-ratio: 1;

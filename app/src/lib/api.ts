@@ -27,6 +27,9 @@ export type BoardState =
 /** Whether to go ahead while Claude Code sessions are running. */
 export type Sessions = "refuse" | "allow";
 
+/** A page outside Yee-haw that the About page opens in the browser. */
+export type Link = "repository" | "website" | "profile" | "coffee";
+
 export interface ImportAnswers {
   activeName: string | null;
   claudeCodeOwner: string | null;
@@ -59,6 +62,7 @@ export const api = {
   addAccount: (name: string) => invoke<void>("add_account", { name }),
   editAccount: (edit: AccountEdit) => invoke<void>("edit_account", { edit }),
   removeAccount: (command: string) => invoke<void>("remove_account", { command }),
+  openLink: (link: Link) => invoke<void>("open_link", { link }),
   quit: () => invoke<void>("quit"),
 };
 
@@ -71,9 +75,15 @@ export async function onRefreshNeeded(callback: () => void): Promise<UnlistenFn>
   return () => unlisteners.forEach((unlisten) => unlisten());
 }
 
-/** An account was picked in the menu bar menu; the board asks before switching to it. */
-export function onRideRequested(callback: (command: string) => void): Promise<UnlistenFn> {
-  return listen<string>("ride-requested", (event) => callback(event.payload));
+/** A switch picked in the menu bar menu that needs an answer, or went wrong. */
+export type RideTrouble =
+  | { kind: "claudeCodeRunning"; command: string; count: number }
+  | { kind: "failed"; message: string }
+  | { kind: "relaunchFailed"; account: string; error: string };
+
+/** The window opened because a switch picked in the menu bar menu ran into trouble. */
+export function onRideTrouble(callback: (trouble: RideTrouble) => void): Promise<UnlistenFn> {
+  return listen<RideTrouble>("ride-trouble", (event) => callback(event.payload));
 }
 
 export function asCommandError(error: unknown): CommandError {

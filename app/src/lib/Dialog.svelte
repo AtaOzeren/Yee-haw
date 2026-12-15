@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { tornEdge } from "./looks";
+  import { hangUp, takeDown, veil } from "./motion";
 
   // Every pop-up of the board: a torn poster on a dimmed backdrop. Each dialog brings only its
   // content; a form inside lays its fields out like the poster's own content.
@@ -16,9 +17,17 @@
   let { labelledby, role = "dialog", width = 260, children }: Props = $props();
 </script>
 
-<div class="veil">
+<!-- The transitions are global: they play when the board opens or closes the pop-up. -->
+<div class="veil" transition:veil|global>
   <!-- The shadow is a filter on this wrapper, so it follows the torn edge. -->
-  <div class="shadow" {role} aria-modal="true" aria-labelledby={labelledby}>
+  <div
+    class="shadow"
+    {role}
+    aria-modal="true"
+    aria-labelledby={labelledby}
+    in:hangUp|global
+    out:takeDown|global
+  >
     <div class="card torn-paper" style:width="{width}px" style:clip-path={tornEdge(labelledby)}>
       {@render children()}
     </div>
@@ -33,24 +42,10 @@
     display: grid;
     place-items: center;
     background: rgba(20, 12, 8, 0.6);
-    animation: fade 160ms ease;
-  }
-
-  @keyframes fade {
-    from {
-      opacity: 0;
-    }
   }
 
   .shadow {
     filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.6));
-    animation: settle 220ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  @keyframes settle {
-    from {
-      transform: translateY(-8px) scale(0.97);
-    }
   }
 
   .card {
