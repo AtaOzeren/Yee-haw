@@ -13,6 +13,7 @@ build: ui
 
 test: ui
 	cargo test $(CARGO_SCOPE)
+	npm --prefix $(APP_DIR) test
 
 lint: ui
 	cargo fmt --all --check

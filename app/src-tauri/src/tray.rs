@@ -18,10 +18,13 @@ const ACCOUNT_ITEM_PREFIX: &str = "account:";
 /// The menu bar shows at most this many characters of the active account's name, so a long
 /// name does not push other menu bar items aside. The menu and the tooltip show all of it.
 const MENU_BAR_NAME_MAX_CHARS: usize = 6;
+/// The hat, as a black template image. Its canvas is exactly as wide as the brim: see-through
+/// columns beside the hat would widen the item and push the name away from the hat.
+const TRAY_ICON: &[u8] = include_bytes!("../icons/tray.png");
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     TrayIconBuilder::with_id(TRAY_ID)
-        .icon_templated(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
+        .icon_templated(Image::from_bytes(TRAY_ICON)?)
         .menu(&build_menu(app, &[])?)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| on_menu_item(app, event.id.as_ref()))
@@ -161,5 +164,49 @@ mod tests {
     #[test]
     fn a_cut_drops_the_space_before_the_ellipsis() {
         assert_eq!(menu_bar_title("Ahmet Yılmaz"), "Ahmet…");
+    }
+
+    /// The menu bar is 22 points high and draws a taller icon at that height, so a 44-pixel icon
+    /// keeps two pixels to the point and stays sharp on Retina screens.
+    const ICON_HEIGHT_PX: u32 = 44;
+    /// Antialiasing may leave the brim's tips a pixel short of the canvas's sides.
+    const SIDE_MARGIN_MAX_PX: usize = 1;
+    /// Pixels at least this opaque count as part of the hat.
+    const VISIBLE_ALPHA_MIN: u8 = 20;
+
+    fn width_in_pixels(icon: &Image<'_>) -> usize {
+        usize::try_from(icon.width()).expect("an icon's width fits in usize")
+    }
+
+    /// The first and last pixel columns in which the icon shows anything.
+    fn visible_columns(icon: &Image<'_>) -> Option<(usize, usize)> {
+        let width = width_in_pixels(icon);
+        let (pixels, _) = icon.rgba().as_chunks::<4>();
+        pixels
+            .iter()
+            .enumerate()
+            .filter(|&(_, &[_, _, _, alpha])| alpha >= VISIBLE_ALPHA_MIN)
+            .map(|(index, _)| index % width)
+            .fold(None, |bounds, column| match bounds {
+                None => Some((column, column)),
+                Some((first, last)) => Some((first.min(column), last.max(column))),
+            })
+    }
+
+    #[test]
+    fn the_tray_icon_is_sharp_at_menu_bar_height() {
+        let icon = Image::from_bytes(TRAY_ICON).expect("tray.png is a PNG");
+        assert_eq!(icon.height(), ICON_HEIGHT_PX);
+    }
+
+    #[test]
+    fn the_hat_reaches_both_sides_of_the_tray_icon() {
+        let icon = Image::from_bytes(TRAY_ICON).expect("tray.png is a PNG");
+        let (first, last) = visible_columns(&icon).expect("tray.png shows the hat");
+        let right_margin = width_in_pixels(&icon) - 1 - last;
+        assert!(
+            first <= SIDE_MARGIN_MAX_PX && right_margin <= SIDE_MARGIN_MAX_PX,
+            "the hat leaves {first} px on the left and {right_margin} px on the right"
+        );
     }
 }

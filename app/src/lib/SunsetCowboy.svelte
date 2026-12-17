@@ -23,26 +23,49 @@
         <stop offset="0.6" stop-color="#ffd585" />
         <stop offset="1" stop-color="#f4a660" />
       </radialGradient>
-      <!-- The cowboy, drawn once and painted twice below -->
+      <!-- A puff of dust, fading out at its edges -->
+      <radialGradient id="sunset-dust">
+        <stop offset="0" style="stop-color: var(--sand); stop-opacity: 0.3" />
+        <stop offset="1" style="stop-color: var(--sand); stop-opacity: 0" />
+      </radialGradient>
+      <!-- The cowboy, drawn once and painted twice below. He faces the viewer; a part both sides
+           share is drawn on his right (the viewer's left) and mirrored across his middle, x = 120. -->
       <g id="sunset-cowboy">
-        <path d="M115 137c-9 1-16 3-19 8-3 7-3 18-2 31-1 12-3 23-6 34l17 2 4-24h22l4 24 17-2c-3-11-5-22-6-34 1-13 1-24-2-31-3-5-10-7-19-8Z" />
-        <path d="M96.5 145c-5.5 11-7.5 25-6.5 39 0 4 2 7 5 7 2.5-1 2.5-4 2-7 0-13 2-25 5-34Z" />
-        <path d="M143.5 145c6.5 7 10.5 17 8.5 27-1 4-4 6-7 5-1-5 1-13-5-25Z" />
-        <path d="M144 176l6-1 2 21c0 3-4 4-6 2Z" />
-        <!-- Trousers: joined at the hips, the sky shows only between the legs below -->
-        <path d="M108 185h24l-1 17 3.5 50h-10l-3.5-48h-2l-3.5 48h-10l3.5-50Z" />
-        <path d="M104 249h12l1 8 1 4H99c-1.5-3 .5-6 5-8Z" />
-        <path d="M124 249h12l2 4c5 2 6 5 4 8h-19l.5-4Z" />
-        <path d="M115 132h10l2 8-7 6-7-6Z" />
-        <path d="M111.5 121c0 7 3 12 8.5 13 5.5-1 8.5-6 8.5-13Z" />
-        <path d="M106 115c-1-10 1-18 5-21.5 3-2.5 6 2 9 2s6-4.5 9-2c4 3.5 6 11.5 5 21.5Z" />
-        <path d="M89 113c4 5 17 7 31 7s27-2 31-7c1 4-5 10-31 11-26-1-32-7-31-11Z" />
-        <ellipse cx="98" cy="181" rx="6" ry="8" fill="none" stroke="#140b06" stroke-width="2.2" />
-        <!-- Spur rowels -->
-        <g stroke="#140b06" stroke-width="1.1">
-          <circle cx="119" cy="255.5" r="1.6" />
-          <path d="M119 252.5v6M116 255.5h6" />
+        <!-- Hat: a creased crown over a brim that curls up at both sides -->
+        <path d="M107.5 114C107 105.5 108.2 97.5 111 94C112.8 91.8 115.5 92.6 117.4 94.2C118.6 95.2 121.4 95.2 122.6 94.2C124.5 92.6 127.2 91.8 129 94C131.8 97.5 133 105.5 132.5 114Z" />
+        <path d="M96 107C99 111.3 107 112.8 120 112.8S141 111.3 144 107C144.8 110.8 143 114.3 139 116C133.5 118.3 127 119 120 119S106.5 118.3 101 116C97 114.3 95.2 110.8 96 107Z" />
+        <!-- Head, ears and neck -->
+        <path d="M112.6 116C112.3 121.5 113.6 126 116.3 128.3C118.3 129.9 121.7 129.9 123.7 128.3C126.4 126 127.7 121.5 127.4 116Z" />
+        <path d="M112.9 118.4C111 118.3 110.4 119.6 110.7 121C111 122.4 111.8 123.4 113.2 123.5ZM127.1 118.4C129 118.3 129.6 119.6 129.3 121C129 122.4 128.2 123.4 126.8 123.5Z" />
+        <path d="M115.4 126H124.6L125.6 133H114.4Z" />
+        <!-- The tail of his bandana, caught by the wind -->
+        <path d="M124.6 129.4C127.4 129.2 130.2 128.2 133 126.6C132 128.2 131.8 129.4 132.6 130.8C130 131.4 127.6 132.2 125.4 133.2Z" />
+        <!-- Broad shoulders and a chest that narrows to the belt -->
+        <path d="M114.5 131H125.5C130 133.2 136.5 134 140.5 135.8C143.2 137 144.4 139.6 144.2 142.6L143.4 148C140.6 150.6 139 153.5 138.2 157.5C137 164 134.6 171 133.6 177.5V179H106.4V177.5C105.4 171 103 164 101.8 157.5C101 153.5 99.4 150.6 96.6 148L95.8 142.6C95.6 139.6 96.8 137 99.5 135.8C103.5 134 110 133.2 114.5 131Z" />
+        <!-- Arms hanging away from the body, with a shirt cuff at each wrist -->
+        <path id="sunset-cowboy-arm" d="M95.6 139.5C93.8 143.5 92.4 148 91.6 152.5C90.6 157.5 89.6 162 89 166.5C88.2 172.5 87.8 178 87.8 181.6L87.1 185.8H93.4L92.9 181.6C93.1 178 93.8 173 95.4 167.5C96.6 163.5 97.8 160 98.8 156.5C99.8 153.5 100.8 151 101.2 148.5Z" />
+        <use href="#sunset-cowboy-arm" transform="matrix(-1 0 0 1 240 0)" />
+        <!-- Legs in bootcut jeans, over boots with their toes turned out -->
+        <g id="sunset-cowboy-leg">
+          <path d="M106.4 176H120V190C118.4 196.5 116.4 206 114.8 214C113.8 219 113.3 224 113.1 230C113 236 113.3 241.5 113.8 247.5H102.6C103 241.5 103.4 236 103.3 230C103.2 224 102.9 217 102.8 210C102.7 200 103.4 190 104.6 184C105 181 105.8 178.5 106.4 176Z" />
+          <path d="M103 245.5H113.6C114 249 114.1 252 113.8 254.6L113.6 258.6H98.2C96.4 258.6 95.8 257.2 96.8 256.2C98.6 254.6 101 253.6 101.8 251Z" />
         </g>
+        <use href="#sunset-cowboy-leg" transform="matrix(-1 0 0 1 240 0)" />
+        <!-- His right hand hangs open by the holster: fingers together, the thumb apart -->
+        <path d="M87.6 185.4C87 187.8 86.8 190.4 87 193C87.2 195.6 87.8 198 88.8 199.8C89.6 201.2 91.2 201.6 92.2 200.8C92.9 200.2 93 199.2 92.8 198.2C92.6 196.6 92.6 195 92.8 193.6L93 192.6C93.8 193.6 94.6 194.6 95.2 195C95.9 195.4 96.4 194.8 96.1 194C95.4 192.2 94.4 190 93.4 188.2L92.8 185.4Z" />
+        <!-- Gun belt slung low on his right hip, the holster tied along the thigh, the grip above it -->
+        <path d="M106.6 176.6L133.6 175.8L133.8 179.2L105.6 184.4L104.8 181.4Z" />
+        <path d="M104.4 186H101.2C100.6 190 100.3 197 100.4 203.6C100.5 206.4 101.2 207.8 102.2 207.8C103 207.8 103.4 206.8 103.6 205.4Z" />
+        <path d="M104 186.4C103.8 184.2 103 182.2 101.8 181.2C100.8 180.4 99.6 180.8 99.5 182C99.4 183.6 100.4 185.2 101.4 186.4Z" />
+        <!-- His left fist holds a coiled lariat: three loops of rope and the loose end below them.
+             Each loop is a ring cut out of an oval, so the rim light traces both of its edges. -->
+        <path d="M147.2 185.4H152.4C153.3 187.4 153.7 189.8 153.5 192C153.3 194.1 152 195.4 150.2 195.4C148.2 195.4 146.8 194.3 146.4 192.4C146 190.4 146.4 187.6 147.2 185.4Z" />
+        <g fill-rule="evenodd">
+          <path d="M145.2 204.6a6.2 11.6 0 1 0 12.4 0a6.2 11.6 0 1 0-12.4 0ZM146.35 204.6a5.05 10.45 0 1 0 10.1 0a5.05 10.45 0 1 0-10.1 0Z" />
+          <path d="M148 204.2a5.6 11 0 1 0 11.2 0a5.6 11 0 1 0-11.2 0ZM149.15 204.2a4.45 9.85 0 1 0 8.9 0a4.45 9.85 0 1 0-8.9 0Z" />
+          <path d="M144.6 203.8a5 10.4 0 1 0 10 0a5 10.4 0 1 0-10 0ZM145.75 203.8a3.85 9.25 0 1 0 7.7 0a3.85 9.25 0 1 0-7.7 0Z" />
+        </g>
+        <path d="M148.4 194.6C147.6 200 147.2 206 147.6 212C147.9 216.5 148.8 220.5 149.6 223.6L148.6 224.2C147.6 221 146.7 216.8 146.4 212.2C146 206 146.4 200 147.2 194.4Z" />
       </g>
     </defs>
 
@@ -100,11 +123,11 @@
     />
     <use href="#sunset-cowboy" transform="translate(60 14) scale(0.9)" fill="#140b06" />
 
-    <!-- Dust kicked up around his boots -->
-    <g fill="#e3cfa8" opacity="0.28">
-      <circle cx="152" cy="246" r="3" />
-      <circle cx="186" cy="247" r="2.4" />
-      <circle cx="160" cy="250" r="1.8" />
+    <!-- Dust kicked up beside his boots -->
+    <g fill="url(#sunset-dust)">
+      <ellipse cx="141" cy="247.4" rx="8" ry="2.6" />
+      <ellipse cx="196" cy="248" rx="7" ry="2.3" />
+      <ellipse cx="168" cy="250.4" rx="5" ry="1.6" />
     </g>
   </svg>
 </div>
