@@ -29,6 +29,12 @@ pub fn config_file_path(environment: &Environment) -> PathBuf {
         .join(CONFIG_FILE)
 }
 
+/// Where Claude Code keeps its login on Windows.
+#[cfg(windows)]
+pub(crate) fn credentials_file(environment: &Environment) -> PathBuf {
+    config_dir(environment).join(".credentials.json")
+}
+
 fn config_dir(environment: &Environment) -> PathBuf {
     environment
         .claude_config_dir

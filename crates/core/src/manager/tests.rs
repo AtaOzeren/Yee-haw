@@ -3,7 +3,8 @@
 use super::*;
 use crate::{
     accounts::DisplayName,
-    test_support::{FakeSystem, TestLocations},
+    commands::command_file,
+    test_support::{FakeRecycler, FakeSystem, TestLocations},
 };
 use serde_json::{Value, json};
 use std::{cell::RefCell, fs};
@@ -19,8 +20,11 @@ struct Scenario {
 
 impl Scenario {
     fn new() -> Self {
+        Self::on(FakeSystem::default())
+    }
+
+    fn on(fake: FakeSystem) -> Self {
         let test = TestLocations::new();
-        let fake = FakeSystem::default();
         let manager = AccountManager::new(test.locations.clone(), fake.system());
         Self {
             test,
@@ -127,10 +131,9 @@ impl Scenario {
     }
 
     fn command_exists(&self, command: &str) -> bool {
-        self.locations()
-            .bin_dir
-            .join(format!("yeehaw-claude-{command}"))
-            .is_symlink()
+        command_file(&self.locations().bin_dir, command)
+            .symlink_metadata()
+            .is_ok()
     }
 
     /// The way claude-switch left things: `active` in use, the others in stored folders.
@@ -250,6 +253,18 @@ mod setup {
 
 mod switching {
     use super::*;
+
+    #[test]
+    fn a_login_too_large_to_store_stops_the_switch_before_claude_quits() {
+        let scenario = ata_with_ahmet_added();
+        scenario.fake.secrets.limit_size(10);
+
+        assert!(scenario.switch_to("ahmet").is_err());
+
+        assert_eq!(scenario.fake.desktop.calls(), Vec::<&str>::new());
+        assert_eq!(scenario.active_name(), "ata");
+        assert_eq!(scenario.desktop_owner().as_deref(), Some("ata"));
+    }
 
     fn ata_with_ahmet_added() -> Scenario {
         let scenario = Scenario::new();
@@ -525,7 +540,9 @@ mod managing_accounts {
 
         let removed = scenario.manager.remove("ata").unwrap();
 
-        let trashed = removed.trashed.unwrap();
+        let RemovedData::Trashed(trashed) = removed.data else {
+            panic!("{:?}", removed.data);
+        };
         assert!(trashed.starts_with(&scenario.locations().trash_dir));
         assert_eq!(
             fs::read_to_string(trashed.join("desktop").join(OWNER_FILE)).unwrap(),
@@ -533,6 +550,42 @@ mod managing_accounts {
         );
         assert_eq!(scenario.stored_login(&ata), None);
         assert!(!scenario.command_exists("ata"));
+    }
+
+    /// Removes an account that has data, on a computer with a Recycle Bin.
+    fn remove_with(recycler: FakeRecycler) -> (Scenario, RemovedData) {
+        let scenario = Scenario::on(FakeSystem {
+            recycler: Some(recycler),
+            ..FakeSystem::default()
+        });
+        scenario.desktop_logged_in_as("ata");
+        scenario.init("ata");
+        scenario.add("ahmet");
+        scenario.switch_to("ahmet").unwrap();
+        let removed = scenario.manager.remove("ata").unwrap();
+        assert_eq!(scenario.manager.summaries().unwrap().len(), 1);
+        (scenario, removed.data)
+    }
+
+    #[test]
+    fn removed_data_moves_on_to_the_recycle_bin() {
+        let (scenario, data) = remove_with(FakeRecycler::Takes);
+        assert_eq!(data, RemovedData::Recycled);
+        let left = fs::read_dir(&scenario.locations().trash_dir).unwrap();
+        assert_eq!(left.count(), 0);
+    }
+
+    #[test]
+    fn removed_data_is_kept_when_the_recycle_bin_refuses_it() {
+        let (_scenario, data) = remove_with(FakeRecycler::Refuses);
+        let RemovedData::Kept { folder, reason } = data else {
+            panic!("{data:?}");
+        };
+        assert_eq!(
+            fs::read_to_string(folder.join("desktop").join(OWNER_FILE)).unwrap(),
+            "ata"
+        );
+        assert!(reason.contains("full"));
     }
 
     #[test]
@@ -619,7 +672,7 @@ mod managing_accounts {
     fn doctor_recreates_a_deleted_command() {
         let scenario = Scenario::new();
         scenario.init("ata");
-        fs::remove_file(scenario.locations().bin_dir.join("yeehaw-claude-ata")).unwrap();
+        fs::remove_file(command_file(&scenario.locations().bin_dir, "ata")).unwrap();
 
         let report = scenario.manager.doctor().unwrap();
 

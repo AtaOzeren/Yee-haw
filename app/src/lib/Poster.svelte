@@ -2,6 +2,7 @@
   import type { Account } from "./api";
   import AvatarIcon from "./AvatarIcon.svelte";
   import { tiltOf, tintOf, tornEdge } from "./looks";
+  import { trashName } from "./platform";
 
   interface Props {
     account: Account;
@@ -48,7 +49,7 @@
     {#if mode === "confirmingRemoval"}
       <div class="question">
         <span class="wanted display">Run 'em out?</span>
-        <p><strong>{account.name}</strong> leaves town. Its data goes to the Trash.</p>
+        <p><strong>{account.name}</strong> leaves town. Its data goes to the {trashName}.</p>
         <div class="row">
           <button
             class="stamp-button quiet"

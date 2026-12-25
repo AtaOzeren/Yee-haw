@@ -1,80 +1,68 @@
 //! Quitting Claude Desktop ends every process it started, including a `yeehaw` run from its
 //! Code tab. Such a switch is handed to a copy of `yeehaw` that no longer belongs to Claude.
 
+#[cfg(not(windows))]
+#[path = "handoff/macos.rs"]
+mod system;
+#[cfg(windows)]
+#[path = "handoff/windows.rs"]
+mod system;
+
+pub use system::{notify, wait_until_detached};
+
 use anyhow::{Context, Result};
 use std::{
     fs::File,
-    os::unix::process::{CommandExt, parent_id},
-    process::{Command, Stdio},
-    thread,
-    time::{Duration, Instant},
+    path::Path,
+    process::{Child, Command, Stdio},
 };
 use yeehaw_core::{Locations, accounts::Account};
 
-const LAUNCHD_PID: u32 = 1;
-const DETACH_TIMEOUT: Duration = Duration::from_secs(5);
-const DETACH_POLL: Duration = Duration::from_millis(10);
-
-/// Starts `yeehaw switch <account> --yes --detached` in its own process group, writing to the
-/// switch log. Confirmation questions must be answered before this point.
+/// Starts `yeehaw switch <account> --yes --detached` on its own, writing to the switch log.
+/// Confirmation questions must be answered before this point.
 pub fn spawn_switch(locations: &Locations, target: &Account) -> Result<()> {
-    let log_path = locations.switch_log();
-    let log = File::create(&log_path)
+    spawn(
+        &locations.executable,
+        target.command.as_str(),
+        &locations.switch_log(),
+    )
+    .map(drop)
+}
+
+fn spawn(executable: &Path, account: &str, log_path: &Path) -> Result<Child> {
+    let log = File::create(log_path)
         .with_context(|| format!("could not create {}", log_path.display()))?;
     let errors = log.try_clone()?;
-    Command::new(&locations.executable)
-        .args(["switch", target.command.as_str(), "--yes", "--detached"])
+    let mut command = Command::new(executable);
+    command
+        .args(["switch", account, "--yes", "--detached"])
         .stdin(Stdio::null())
         .stdout(log)
-        .stderr(errors)
-        .process_group(0)
+        .stderr(errors);
+    system::detach(&mut command);
+    command
         .spawn()
-        .context("could not start the switch outside Claude")?;
-    Ok(())
+        .context("could not start the switch outside Claude")
 }
 
-/// The process that started this one exits right away; once launchd has adopted this process,
-/// Claude Desktop is no longer among its ancestors.
-pub fn wait_until_detached() {
-    let deadline = Instant::now() + DETACH_TIMEOUT;
-    while parent_id() != LAUNCHD_PID {
-        if Instant::now() >= deadline {
-            eprintln!(
-                "Still attached to the starting process after {DETACH_TIMEOUT:?}; switching anyway."
-            );
-            return;
-        }
-        thread::sleep(DETACH_POLL);
-    }
-}
-
-/// Nobody watches a detached switch's terminal, so the result becomes a notification. A failure
-/// to show it is written to the switch log.
-pub fn notify(message: &str) {
-    let script = format!(
-        "display notification {} with title \"Yee-haw\"",
-        applescript_string(message)
-    );
-    match Command::new("/usr/bin/osascript")
-        .args(["-e", &script])
-        .status()
-    {
-        Ok(status) if status.success() => {}
-        Ok(status) => eprintln!("Showing the notification failed ({status})."),
-        Err(error) => eprintln!("Showing the notification failed: {error}"),
-    }
-}
-
-fn applescript_string(text: &str) -> String {
-    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
-    fn applescript_strings_escape_quotes_and_backslashes() {
-        assert_eq!(applescript_string(r#"a "b" \c"#), r#""a \"b\" \\c""#);
+    fn a_handed_over_switch_writes_to_the_log() {
+        let folder = tempfile::tempdir().unwrap();
+        let executable = folder.path().join("yeehaw.cmd");
+        fs::write(&executable, "@echo got %*\r\n@echo trouble 1>&2\r\n").unwrap();
+        let log = folder.path().join("last-switch.log");
+        fs::write(&log, "an older switch").unwrap();
+
+        let status = spawn(&executable, "ata", &log).unwrap().wait().unwrap();
+
+        assert!(status.success());
+        let written = fs::read_to_string(&log).unwrap();
+        let lines: Vec<&str> = written.lines().map(str::trim).collect();
+        assert_eq!(lines, ["got switch ata --yes --detached", "trouble"]);
     }
 }

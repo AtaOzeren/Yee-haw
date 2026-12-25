@@ -206,3 +206,12 @@ input[type="checkbox"] {
     transition: none !important;
   }
 }
+
+/* Windows shows scroll bars all the time, and wide white ones by default. */
+.windows {
+  scrollbar-color: var(--saddle) transparent;
+}
+
+.windows * {
+  scrollbar-width: thin;
+}

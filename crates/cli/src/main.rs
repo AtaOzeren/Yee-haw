@@ -6,11 +6,18 @@ use anyhow::{Result, bail};
 use clap::{Args, Parser, Subcommand};
 use std::{path::Path, process::ExitCode};
 use yeehaw_core::{
-    AccountManager, Destination, Environment, Error, Locations, SessionPolicy, SetupState,
-    SwitchOutcome, SwitchRequest,
+    AccountManager, Destination, Environment, Error, Locations, RemovedData, SessionPolicy,
+    SetupState, SwitchOutcome, SwitchRequest,
     accounts::{AccountRequest, CommandName, DisplayName},
-    commands::account_command,
+    commands::{self, account_command},
     platform::System,
+};
+
+/// The name of the system's trash.
+const TRASH: &str = if cfg!(windows) {
+    "Recycle Bin"
+} else {
+    "Trash"
 };
 
 /// Switch Claude Desktop and Claude Code between accounts.
@@ -41,6 +48,7 @@ enum Command {
         command: CommandOption,
     },
     /// Bring in a setup made by the claude-switch script
+    #[cfg_attr(windows, command(hide = true))] // The script only ever ran on macOS.
     Import,
     /// Add an account; you log in to it after the first switch
     Add {
@@ -56,7 +64,14 @@ enum Command {
         #[command(flatten)]
         command: CommandOption,
     },
-    /// Remove an account: its Claude Desktop data goes to the Trash
+    #[cfg_attr(
+        windows,
+        doc = "Remove an account: its Claude Desktop data goes to the Recycle Bin"
+    )]
+    #[cfg_attr(
+        not(windows),
+        doc = "Remove an account: its Claude Desktop data goes to the Trash"
+    )]
     Remove {
         account: String,
         /// Do not ask for confirmation
@@ -65,12 +80,16 @@ enum Command {
     },
     /// Check the setup and repair yeehaw-claude-<account> commands
     Doctor,
+    /// Used by the Windows uninstaller: removes the yeehaw-claude-<account> commands
+    #[command(hide = true)]
+    RemoveCommands,
 }
 
 #[derive(Args)]
 struct CommandOption {
     /// Command name to use instead of one derived from the name (yeehaw-claude-<command>)
-    #[arg(long = "command", value_name = "COMMAND")]
+    // Without an id of its own it would share one with the account's `name`.
+    #[arg(id = "command", long = "command", value_name = "COMMAND")]
     name: Option<String>,
 }
 
@@ -103,7 +122,6 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<()> {
-    let manager = account_manager()?;
     let program = std::env::args_os()
         .next()
         .and_then(|path| Path::new(&path).file_name()?.to_str().map(str::to_owned))
@@ -111,7 +129,7 @@ fn run() -> Result<()> {
     if let Some(command) = account_command(&program) {
         let shortcut = AccountShortcut::parse();
         return switch(
-            &manager,
+            &account_manager()?,
             &SwitchCommand {
                 destination: Destination::Command(command.to_owned()),
                 options: shortcut.options,
@@ -127,37 +145,46 @@ fn run() -> Result<()> {
                 Some(query) => Destination::Account(query),
             };
             switch(
-                &manager,
+                &account_manager()?,
                 &SwitchCommand {
                     destination,
                     options,
                 },
             )
         }
-        Command::List => list(&manager),
-        Command::Status => status(&manager),
-        Command::Init { name, command } => init(&manager, &account_request(&name, &command)?),
-        Command::Import => import(&manager),
-        Command::Add { name, command } => add(&manager, &account_request(&name, &command)?),
+        Command::List => list(&account_manager()?),
+        Command::Status => status(&account_manager()?),
+        Command::Init { name, command } => {
+            init(&account_manager()?, &account_request(&name, &command)?)
+        }
+        Command::Import => import(&account_manager()?),
+        Command::Add { name, command } => {
+            add(&account_manager()?, &account_request(&name, &command)?)
+        }
         Command::Rename {
             account,
             new_name,
             command,
-        } => rename(&manager, &account, &account_request(&new_name, &command)?),
+        } => rename(
+            &account_manager()?,
+            &account,
+            &account_request(&new_name, &command)?,
+        ),
         Command::Remove { account, yes } => {
             if !yes {
                 confirm_removal(&account)?;
             }
-            remove(&manager, &account)
+            remove(&account_manager()?, &account)
         }
-        Command::Doctor => doctor(&manager),
+        Command::Doctor => doctor(&account_manager()?),
+        Command::RemoveCommands => remove_commands(),
     }
 }
 
 fn account_manager() -> Result<AccountManager> {
     let environment = Environment::from_process()?;
     let executable = std::env::current_exe()?.canonicalize()?;
-    let locations = Locations::macos(&environment, executable);
+    let locations = Locations::native(&environment, executable)?;
     let system = System::native(&locations)?;
     Ok(AccountManager::new(locations, system))
 }
@@ -193,7 +220,7 @@ struct SwitchCommand {
 
 fn switch(manager: &AccountManager, command: &SwitchCommand) -> Result<()> {
     if command.options.detached {
-        handoff::wait_until_detached();
+        handoff::wait_until_detached(manager);
         let outcome = switch_here(
             manager,
             &SwitchRequest {
@@ -290,7 +317,7 @@ fn rename(manager: &AccountManager, account: &str, request: &AccountRequest) -> 
 
 fn confirm_removal(account: &str) -> Result<()> {
     let question = format!(
-        "Remove {account}? Its Claude Desktop data goes to the Trash and its saved Claude Code login is deleted."
+        "Remove {account}? Its Claude Desktop data goes to the {TRASH} and its saved Claude Code login is deleted."
     );
     if prompts::confirm(&question)? {
         Ok(())
@@ -303,10 +330,26 @@ fn remove(manager: &AccountManager, account: &str) -> Result<()> {
     ensure_ready(manager)?;
     let removed = manager.remove(account)?;
     println!("Ran {} out of town.", removed.account.name);
-    if let Some(trashed) = &removed.trashed {
-        println!("Its Claude Desktop data is in {}.", trashed.display());
+    match &removed.data {
+        RemovedData::Nothing => {}
+        RemovedData::Trashed(folder) => {
+            println!("Its Claude Desktop data is in {}.", folder.display());
+        }
+        RemovedData::Recycled => println!("Its Claude Desktop data is in the {TRASH}."),
+        RemovedData::Kept { folder, reason } => println!(
+            "Its Claude Desktop data could not be put in the {TRASH} ({reason}); it is in {}.",
+            folder.display()
+        ),
     }
     output::links(manager.locations(), &removed.links);
+    Ok(())
+}
+
+/// Works without Claude Desktop, which may be gone already when Yee-haw is uninstalled.
+fn remove_commands() -> Result<()> {
+    for name in commands::remove_all(&Environment::from_process()?)?.removed {
+        println!("Removed command {name}");
+    }
     Ok(())
 }
 
@@ -314,6 +357,9 @@ fn doctor(manager: &AccountManager) -> Result<()> {
     let report = manager.doctor()?;
     if let Some(links) = &report.links {
         output::links(manager.locations(), links);
+        if links.created.is_empty() {
+            output::path_hint(manager.locations());
+        }
     }
     if report.problems.is_empty() {
         println!("All good.");
@@ -323,4 +369,26 @@ fn doctor(manager: &AccountManager) -> Result<()> {
         println!("Problem: {problem}");
     }
     bail!("{} problem(s) found", report.problems.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn the_command_line_is_consistent() {
+        Cli::command().debug_assert();
+        AccountShortcut::command().debug_assert();
+    }
+
+    #[test]
+    fn a_command_name_can_be_chosen_next_to_the_name() {
+        let cli = Cli::parse_from(["yeehaw", "add", "Side Project", "--command", "boss"]);
+        let Command::Add { name, command } = cli.command else {
+            panic!("not the add command");
+        };
+        assert_eq!(name, "Side Project");
+        assert_eq!(command.name.as_deref(), Some("boss"));
+    }
 }

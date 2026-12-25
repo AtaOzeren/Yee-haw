@@ -41,6 +41,10 @@ pub enum Error {
 
     #[error("another Yee-haw switch is in progress")]
     Busy,
+    #[error("Claude Desktop was not found; install it, open it once and try again")]
+    DesktopNotInstalled,
+    #[error("Claude Desktop has no data yet; open it once and try again")]
+    DesktopNeverOpened,
     #[error("{0} Claude Code session(s) are running")]
     ClaudeCodeRunning(usize),
     #[error(

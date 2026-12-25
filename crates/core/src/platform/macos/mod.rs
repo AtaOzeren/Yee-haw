@@ -11,6 +11,7 @@ pub(super) fn system(locations: &Locations) -> System {
         secrets: Box::new(keychain::SecurityCli),
         desktop: Box::new(desktop_app::ClaudeDesktop::new(claude.clone())),
         processes: Box::new(claude),
+        recycler: None,
     }
 }
 

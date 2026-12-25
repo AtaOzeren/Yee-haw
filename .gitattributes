@@ -1,0 +1,2 @@
+# The same line endings on macOS and Windows; Git recognizes the images as binary by itself.
+* text=auto eol=lf

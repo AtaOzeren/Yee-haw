@@ -16,7 +16,26 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: make check
 
-  # The menu bar app is macOS-only until Phase 6; Linux checks the core and the CLI.
+  # Also builds the installer, so a change made on a Mac can be tried on a Windows computer:
+  # download it from the run's page under "Artifacts".
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: Swatinem/rust-cache@v2
+      - run: ./scripts/windows.ps1 check
+      - run: ./scripts/windows.ps1 dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-installer
+          path: target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  # The app does not support Linux yet; Linux checks the core and the CLI.
   linux:
     runs-on: ubuntu-latest
     steps:

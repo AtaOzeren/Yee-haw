@@ -15,5 +15,11 @@ yeehaw-core.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Data_Xml_Dom", "UI_Notifications"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true

@@ -263,6 +263,13 @@ pub async fn switch_from_menu_bar(app: AppHandle, command: String) -> Option<Rid
     RideTrouble::of(command, switch_account(app, choice).await)
 }
 
+/// Where to start Yee-haw so that it does not belong to Claude Desktop.
+const START_FROM: &str = if cfg!(windows) {
+    "the Start menu"
+} else {
+    "Finder or Terminal.app"
+};
+
 /// Quitting Claude Desktop ends every process it started; an app launched from Claude's own
 /// terminal (for example during development) would be stopped halfway through the switch.
 fn refuse_when_started_by_desktop(
@@ -271,11 +278,10 @@ fn refuse_when_started_by_desktop(
 ) -> yeehaw_core::Result<()> {
     let quits_claude = manager.resolve(destination)?.id != manager.active_account()?.id;
     if quits_claude && manager.started_by_desktop()? {
-        return Err(Error::Inconsistent(
+        return Err(Error::Inconsistent(format!(
             "Yee-haw was started from Claude Desktop's terminal, so quitting Claude would stop it \
-             halfway; start Yee-haw from Finder or Terminal.app to switch"
-                .to_owned(),
-        ));
+             halfway; start Yee-haw from {START_FROM} to switch"
+        )));
     }
     Ok(())
 }

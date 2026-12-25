@@ -22,6 +22,7 @@
         "visible": false,
         "resizable": true,
         "center": true,
+        "preventOverflow": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true
       }

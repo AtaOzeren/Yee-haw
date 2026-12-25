@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <!-- The tray icon on Windows: the hat from tray.svg on the app icon's sunset. The taskbar can be
+       light or dark, so the icon brings its own background, and it fills the canvas because
+       Windows shows it as small as 16 pixels. -->
+  <defs>
+    <linearGradient id="sunset" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F6B46A" />
+      <stop offset="0.6" stop-color="#D97757" />
+      <stop offset="1" stop-color="#B9573A" />
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="7" fill="url(#sunset)" />
+  <g fill="#2B1B12" transform="translate(0 -0.8)">
+    <path
+      d="M9.3 16.4C9.4 13.6 10.2 10.1 12 9c1.3-.9 2.4 1.2 4 1.2s2.7-2.1 4-1.2c1.8 1.1 2.6 4.6 2.7 7.4Z"
+    />
+    <path d="M9.25 18h13.5l.05 3.8H9.2Z" />
+    <path
+      d="M2 18.2c2.6 2.4 7 3.4 14 3.4s11.4-1 14-3.4c-.4 3.6-5 6.4-14 6.4S2.4 21.8 2 18.2Z"
+    />
+  </g>
+</svg>

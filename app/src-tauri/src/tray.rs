@@ -1,5 +1,6 @@
 //! The menu bar icon: the active account's name next to a hat, and a menu (on either click)
-//! that lists every account, opens the window and quits.
+//! that lists every account, opens the window and quits. On Windows it is in the system tray,
+//! which shows no text next to icons: there the name is in the tooltip and ticked in the menu.
 
 use crate::{commands, engine::Engine, main_window};
 use tauri::{
@@ -20,11 +21,20 @@ const ACCOUNT_ITEM_PREFIX: &str = "account:";
 const MENU_BAR_NAME_MAX_CHARS: usize = 6;
 /// The hat, as a black template image. Its canvas is exactly as wide as the brim: see-through
 /// columns beside the hat would widen the item and push the name away from the hat.
+#[cfg(target_os = "macos")]
 const TRAY_ICON: &[u8] = include_bytes!("../icons/tray.png");
+/// The hat on its own sunset, because the taskbar can be light or dark.
+#[cfg(not(target_os = "macos"))]
+const TRAY_ICON: &[u8] = include_bytes!("../icons/tray-windows.png");
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    TrayIconBuilder::with_id(TRAY_ID)
-        .icon_templated(Image::from_bytes(TRAY_ICON)?)
+    let icon = Image::from_bytes(TRAY_ICON)?;
+    let builder = TrayIconBuilder::with_id(TRAY_ID);
+    #[cfg(target_os = "macos")]
+    let builder = builder.icon_templated(icon);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.icon(icon);
+    builder
         .menu(&build_menu(app, &[])?)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| on_menu_item(app, event.id.as_ref()))
@@ -165,6 +175,29 @@ mod tests {
     fn a_cut_drops_the_space_before_the_ellipsis() {
         assert_eq!(menu_bar_title("Ahmet Yılmaz"), "Ahmet…");
     }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_tray_icon_brings_its_own_background() {
+        const SIZE_PX: u32 = 32;
+        const OPAQUE: u8 = 255;
+
+        let icon = Image::from_bytes(TRAY_ICON).expect("tray-windows.png is a PNG");
+        assert_eq!((icon.width(), icon.height()), (SIZE_PX, SIZE_PX));
+        let (pixels, _) = icon.rgba().as_chunks::<4>();
+        let opaque = pixels
+            .iter()
+            .filter(|&&[_, _, _, alpha]| alpha == OPAQUE)
+            .count();
+        // All but the rounded corners.
+        assert!(opaque * 10 > pixels.len() * 9, "{opaque} opaque pixels");
+    }
+}
+
+/// The icon as the macOS menu bar needs it.
+#[cfg(all(test, target_os = "macos"))]
+mod menu_bar_icon {
+    use super::*;
 
     /// The menu bar is 22 points high and draws a taller icon at that height, so a 44-pixel icon
     /// keeps two pixels to the point and stays sharp on Retina screens.
