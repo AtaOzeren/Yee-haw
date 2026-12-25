@@ -3,7 +3,7 @@ use serde_json::{Map, Value};
 
 const LOGIN_KEY: &str = "claudeAiOauth";
 
-/// Claude Code's Keychain entry: its Claude login next to logins for MCP servers. Only the
+/// What Claude Code saves in the Keychain, or in a file on Windows: its Claude login next to logins for MCP servers. Only the
 /// Claude login belongs to an account; MCP logins stay with the machine.
 #[derive(Debug, Default)]
 pub(crate) struct CredentialDocument(Map<String, Value>);
@@ -17,7 +17,7 @@ impl CredentialDocument {
         match serde_json::from_str(text) {
             Ok(Value::Object(entries)) => Ok(Self(entries)),
             _ => Err(Error::format(
-                "Claude Code's Keychain entry",
+                "Claude Code's saved login",
                 &"it is not a JSON object, so Yee-haw will not change it",
             )),
         }

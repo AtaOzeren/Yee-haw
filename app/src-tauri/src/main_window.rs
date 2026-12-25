@@ -10,6 +10,17 @@ use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent};
 
 pub const MAIN: &str = "main";
 
+/// Windows draws the title bar itself; a dark one goes with the board.
+#[cfg(windows)]
+pub fn darken_title_bar(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN) {
+        report(
+            window.set_theme(Some(tauri::Theme::Dark)),
+            "darkening the title bar",
+        );
+    }
+}
+
 pub fn show(app: &AppHandle) {
     let Some(window) = app.get_webview_window(MAIN) else {
         return;

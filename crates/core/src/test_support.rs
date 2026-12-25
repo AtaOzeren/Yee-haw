@@ -2,12 +2,13 @@
 
 use crate::{
     Error, Locations, Result,
-    platform::{DesktopApp, Processes, SecretItem, SecretStore, System},
+    platform::{DesktopApp, Processes, Recycler, SecretItem, SecretStore, System},
 };
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
     fs,
+    path::Path,
     rc::Rc,
 };
 
@@ -25,7 +26,10 @@ impl TestLocations {
         fs::create_dir_all(&support_dir).unwrap();
         fs::create_dir_all(&trash_dir).unwrap();
         let locations = Locations {
+            #[cfg(not(windows))]
             desktop_app_dir: base.join("Applications/Claude.app"),
+            #[cfg(windows)]
+            desktop_program: crate::platform::DesktopProgram::Folder(base.join("Programs/Claude")),
             desktop_data_dir: support_dir.join("Claude"),
             yeehaw_dir: support_dir.join("Yee-haw"),
             support_dir,
@@ -56,6 +60,7 @@ enum FailureMode {
 pub(crate) struct FakeSecrets {
     items: Rc<RefCell<HashMap<SecretItem, String>>>,
     failing_service: Rc<RefCell<Option<(String, FailureMode)>>>,
+    size_limit: Rc<Cell<Option<usize>>>,
 }
 
 impl FakeSecrets {
@@ -67,6 +72,10 @@ impl FakeSecrets {
         self.items
             .borrow_mut()
             .insert(item.clone(), value.to_owned());
+    }
+
+    pub fn limit_size(&self, bytes: usize) {
+        self.size_limit.set(Some(bytes));
     }
 
     pub fn fail_writes_to(&self, service: &str) {
@@ -110,6 +119,17 @@ impl SecretStore for FakeSecrets {
 
     fn delete(&self, item: &SecretItem) -> Result<()> {
         self.items.borrow_mut().remove(item);
+        Ok(())
+    }
+
+    fn check_fits(&self, _item: &SecretItem, value: &str) -> Result<()> {
+        if self
+            .size_limit
+            .get()
+            .is_some_and(|limit| value.len() > limit)
+        {
+            return Err(Error::Inconsistent("the login is too large".to_owned()));
+        }
         Ok(())
     }
 }
@@ -169,11 +189,28 @@ impl Processes for FakeProcesses {
     }
 }
 
+/// A Recycle Bin that either takes everything or nothing.
+#[derive(Clone, Copy)]
+pub(crate) enum FakeRecycler {
+    Takes,
+    Refuses,
+}
+
+impl Recycler for FakeRecycler {
+    fn recycle(&self, folder: &Path) -> Result<()> {
+        match self {
+            Self::Takes => fs::remove_dir_all(folder).map_err(Error::io_at("recycling", folder)),
+            Self::Refuses => Err(Error::Inconsistent("the bin is full".to_owned())),
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct FakeSystem {
     pub secrets: FakeSecrets,
     pub desktop: FakeDesktop,
     pub processes: FakeProcesses,
+    pub recycler: Option<FakeRecycler>,
 }
 
 impl FakeSystem {
@@ -182,6 +219,9 @@ impl FakeSystem {
             secrets: Box::new(self.secrets.clone()),
             desktop: Box::new(self.desktop.clone()),
             processes: Box::new(self.processes.clone()),
+            recycler: self
+                .recycler
+                .map(|recycler| Box::new(recycler) as Box<dyn Recycler>),
         }
     }
 }

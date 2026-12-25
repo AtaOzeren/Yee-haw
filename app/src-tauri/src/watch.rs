@@ -6,6 +6,7 @@ use crate::{engine::Engine, events::ACCOUNTS_CHANGED, tray};
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use std::{error::Error, fs::DirBuilder, sync::Mutex};
 use tauri::{AppHandle, Emitter, Manager};
+use yeehaw_core::REGISTRY_FILE;
 
 /// Kept in the app state so watching lasts as long as the app.
 struct AccountsWatcher {
@@ -13,9 +14,8 @@ struct AccountsWatcher {
 }
 
 pub fn start(app: &AppHandle) -> Result<(), Box<dyn Error>> {
-    let locations = app.state::<Engine>().locations().clone();
-    create_private_dir(&locations.yeehaw_dir)?;
-    let registry_name = locations.registry_file().file_name().map(ToOwned::to_owned);
+    let yeehaw_dir = app.state::<Engine>().yeehaw_dir();
+    create_private_dir(&yeehaw_dir)?;
     let handle = app.clone();
     let mut watcher =
         notify::recommended_watcher(move |event: notify::Result<Event>| match event {
@@ -23,7 +23,7 @@ pub fn start(app: &AppHandle) -> Result<(), Box<dyn Error>> {
                 if event
                     .paths
                     .iter()
-                    .any(|path| path.file_name() == registry_name.as_deref()) =>
+                    .any(|path| path.file_name().is_some_and(|name| name == REGISTRY_FILE)) =>
             {
                 tray::refresh(&handle);
                 if let Err(error) = handle.emit(ACCOUNTS_CHANGED, ()) {
@@ -35,7 +35,7 @@ pub fn start(app: &AppHandle) -> Result<(), Box<dyn Error>> {
             Ok(_) => {}
             Err(error) => eprintln!("Yee-haw: watching accounts failed: {error}"),
         })?;
-    watcher.watch(&locations.yeehaw_dir, RecursiveMode::NonRecursive)?;
+    watcher.watch(&yeehaw_dir, RecursiveMode::NonRecursive)?;
     app.manage(AccountsWatcher {
         _watcher: Mutex::new(watcher),
     });

@@ -86,9 +86,21 @@ pub struct AccountEdit {
 #[derive(Debug)]
 pub struct RemovedAccount {
     pub account: Account,
-    /// Where the account's stored data went, if it had any.
-    pub trashed: Option<PathBuf>,
+    pub data: RemovedData,
     pub links: LinkReport,
+}
+
+/// Where the stored data of a removed account went.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RemovedData {
+    /// The account had none.
+    Nothing,
+    /// It is in this folder in the Trash.
+    Trashed(PathBuf),
+    /// It is in the Recycle Bin, which has no folder to show.
+    Recycled,
+    /// The Recycle Bin did not take it, so Yee-haw kept it in this folder.
+    Kept { folder: PathBuf, reason: String },
 }
 
 #[derive(Debug)]
@@ -266,9 +278,23 @@ impl AccountManager {
         let links = self.links().sync(registry.accounts())?;
         Ok(RemovedAccount {
             account,
-            trashed,
+            data: trashed.map_or(RemovedData::Nothing, |folder| self.recycle(folder)),
             links,
         })
+    }
+
+    /// The last step of a removal, because nothing can be taken back from the Recycle Bin.
+    fn recycle(&self, folder: PathBuf) -> RemovedData {
+        let Some(recycler) = &self.system.recycler else {
+            return RemovedData::Trashed(folder);
+        };
+        match recycler.recycle(&folder) {
+            Ok(()) => RemovedData::Recycled,
+            Err(error) => RemovedData::Kept {
+                folder,
+                reason: error.to_string(),
+            },
+        }
     }
 
     pub fn summaries(&self) -> Result<Vec<AccountSummary>> {

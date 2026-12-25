@@ -8,7 +8,7 @@ use crate::{
 };
 use serde_json::Value;
 
-/// Switches the terminal `claude`: the Claude login in Claude Code's Keychain entry and the
+/// Switches the terminal `claude`: the Claude login Claude Code saved and the
 /// matching `oauthAccount` profile in its settings file.
 pub(crate) struct ClaudeCodeTarget<'a> {
     secrets: &'a dyn SecretStore,
@@ -101,8 +101,12 @@ impl SwitchTarget for ClaudeCodeTarget<'_> {
         "Claude Code"
     }
 
-    fn check(&self, _plan: &SwitchPlan) -> Result<()> {
-        self.read_credentials()?;
+    fn check(&self, plan: &SwitchPlan) -> Result<()> {
+        let (_, document) = self.read_credentials()?;
+        if let Some(login) = document.login() {
+            let item = self.locations.claude_code_login_item(plan.from.id);
+            self.secrets.check_fits(&item, &login.to_string())?;
+        }
         self.config.read_account()?;
         Ok(())
     }

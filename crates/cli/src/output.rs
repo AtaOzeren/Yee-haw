@@ -1,3 +1,4 @@
+use std::path::Path;
 use yeehaw_core::{AccountSummary, ImportReport, Locations, SwitchOutcome, commands::LinkReport};
 
 pub fn describe(outcome: &SwitchOutcome) -> String {
@@ -92,15 +93,60 @@ pub fn links(locations: &Locations, report: &LinkReport) {
     for name in &report.blocked {
         println!("Skipped command {name}: a file Yee-haw did not create already has that name");
     }
-    if !report.created.is_empty() && !on_path(&locations.bin_dir) {
-        println!(
-            "Add {} to your PATH to use these commands.",
-            locations.bin_dir.display()
-        );
+    if !report.created.is_empty() {
+        path_hint(locations);
     }
 }
 
-fn on_path(folder: &std::path::Path) -> bool {
-    std::env::var_os("PATH")
-        .is_some_and(|path| std::env::split_paths(&path).any(|entry| entry == folder))
+/// Says how to make the account commands work everywhere, if they do not yet.
+pub fn path_hint(locations: &Locations) {
+    let folder = &locations.bin_dir;
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    if std::env::split_paths(&path).any(|entry| is_same_folder(&entry, folder)) {
+        return;
+    }
+    println!(
+        "Add {} to your PATH to use these commands.",
+        folder.display()
+    );
+    #[cfg(windows)]
+    println!(
+        "This opens the list of folders; add it to Path and open a new terminal:\n  \
+         rundll32 sysdm.cpl,EditEnvironmentVariables"
+    );
+}
+
+#[cfg(not(windows))]
+fn is_same_folder(first: &Path, second: &Path) -> bool {
+    first == second
+}
+
+/// Windows ignores case, and entries in PATH may end in a backslash.
+#[cfg(windows)]
+fn is_same_folder(first: &Path, second: &Path) -> bool {
+    let spelling = |path: &Path| {
+        let parts = path
+            .iter()
+            .map(|part| part.to_string_lossy().to_lowercase());
+        parts.collect::<Vec<_>>()
+    };
+    spelling(first) == spelling(second)
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folders_in_path_are_recognized_in_any_spelling() {
+        let folder = Path::new(r"C:\Users\Işık\.local\bin");
+        for entry in [
+            r"C:\Users\Işık\.local\bin",
+            r"c:\users\iŞık\.LOCAL\bin\\",
+            r"C:/Users/Işık/.local/bin",
+        ] {
+            assert!(is_same_folder(Path::new(entry), folder), "{entry}");
+        }
+        assert!(!is_same_folder(Path::new(r"C:\Users\Işık\.local"), folder));
+    }
 }

@@ -1,7 +1,14 @@
-//! `yeehaw-claude-<account>` terminal commands: links to the `yeehaw` binary, which reads the
-//! name it was started under.
+//! `yeehaw-claude-<account>` terminal commands, one small file per account that starts the
+//! `yeehaw` binary.
 
-use crate::{Error, Result, accounts::Account, fs_util};
+#[cfg(windows)]
+#[path = "commands/batch.rs"]
+mod link;
+#[cfg(not(windows))]
+#[path = "commands/symlink.rs"]
+mod link;
+
+use crate::{Environment, Error, Result, accounts::Account, fs_util};
 use std::{
     collections::BTreeSet,
     fs,
@@ -9,7 +16,6 @@ use std::{
 };
 
 pub const COMMAND_PREFIX: &str = "yeehaw-claude-";
-const EXECUTABLE_NAME: &str = "yeehaw";
 
 /// The account command name in a program name such as `yeehaw-claude-ata`.
 pub fn account_command(program_name: &str) -> Option<&str> {
@@ -26,14 +32,31 @@ pub struct LinkReport {
     pub blocked: Vec<String>,
 }
 
+/// Removes every account command Yee-haw made, for when Yee-haw itself is uninstalled. The
+/// accounts stay.
+pub fn remove_all(environment: &Environment) -> Result<LinkReport> {
+    remove_all_in(&environment.bin_dir())
+}
+
+fn remove_all_in(bin_dir: &Path) -> Result<LinkReport> {
+    if !bin_dir.is_dir() {
+        return Ok(LinkReport::default());
+    }
+    // With no accounts nothing is created, so the binary to start does not matter.
+    CommandLinks::new(bin_dir, Path::new("")).sync(&[])
+}
+
 pub(crate) struct CommandLinks<'a> {
     bin_dir: &'a Path,
     executable: &'a Path,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LinkState {
     Missing,
-    Ours { target: PathBuf },
+    Current,
+    /// Yee-haw's own, but it starts a binary that has moved.
+    Outdated,
     Foreign,
 }
 
@@ -55,23 +78,25 @@ impl<'a> CommandLinks<'a> {
             .collect();
         let mut report = LinkReport::default();
         for name in self.existing_command_names()? {
-            if !wanted.contains(&name) && matches!(self.state(&name), LinkState::Ours { .. }) {
-                fs_util::remove_file_if_present(&self.bin_dir.join(&name))?;
+            if !wanted.contains(&name)
+                && matches!(self.state(&name), LinkState::Current | LinkState::Outdated)
+            {
+                fs_util::remove_file_if_present(&self.path(&name))?;
                 report.removed.push(name);
             }
         }
         for name in wanted {
             match self.state(&name) {
                 LinkState::Missing => {
-                    self.link(&name)?;
+                    link::create(&self.path(&name), self.executable)?;
                     report.created.push(name);
                 }
-                LinkState::Ours { target } if target != self.executable => {
-                    fs_util::remove_file_if_present(&self.bin_dir.join(&name))?;
-                    self.link(&name)?;
+                LinkState::Outdated => {
+                    fs_util::remove_file_if_present(&self.path(&name))?;
+                    link::create(&self.path(&name), self.executable)?;
                     report.created.push(name);
                 }
-                LinkState::Ours { .. } => {}
+                LinkState::Current => {}
                 LinkState::Foreign => report.blocked.push(name),
             }
         }
@@ -84,7 +109,7 @@ impl<'a> CommandLinks<'a> {
         let mut names = Vec::new();
         for entry in entries {
             let entry = entry.map_err(Error::io_at("reading folder", self.bin_dir))?;
-            if let Some(name) = entry.file_name().to_str()
+            if let Some(name) = entry.file_name().to_str().and_then(link::command_in)
                 && name.starts_with(COMMAND_PREFIX)
             {
                 names.push(name.to_owned());
@@ -94,43 +119,25 @@ impl<'a> CommandLinks<'a> {
         Ok(names)
     }
 
+    fn path(&self, name: &str) -> PathBuf {
+        self.bin_dir.join(link::file_name(name))
+    }
+
     fn state(&self, name: &str) -> LinkState {
-        let path = self.bin_dir.join(name);
-        let Ok(metadata) = fs::symlink_metadata(&path) else {
-            return LinkState::Missing;
-        };
-        if !metadata.is_symlink() {
-            return LinkState::Foreign;
-        }
-        match fs::read_link(&path) {
-            Ok(target)
-                if target
-                    .file_name()
-                    .is_some_and(|file| file == EXECUTABLE_NAME) =>
-            {
-                LinkState::Ours { target }
-            }
-            _ => LinkState::Foreign,
-        }
-    }
-
-    #[cfg(unix)]
-    fn link(&self, name: &str) -> Result<()> {
-        let path = self.bin_dir.join(name);
-        std::os::unix::fs::symlink(self.executable, &path).map_err(Error::io_at("creating", &path))
-    }
-
-    #[cfg(not(unix))]
-    fn link(&self, _name: &str) -> Result<()> {
-        Err(Error::UnsupportedPlatform)
+        link::state(&self.path(name), self.executable)
     }
 }
 
-#[cfg(all(test, unix))]
+/// The file of an account command, for tests of whole operations.
+#[cfg(test)]
+pub(crate) fn command_file(bin_dir: &Path, command: &str) -> PathBuf {
+    bin_dir.join(link::file_name(&format!("{COMMAND_PREFIX}{command}")))
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::accounts::{AccountRequest, DisplayName, Registry};
-    use std::os::unix::fs::symlink;
 
     struct Fixture {
         _folder: tempfile::TempDir,
@@ -152,6 +159,10 @@ mod tests {
 
         fn links(&self) -> CommandLinks<'_> {
             CommandLinks::new(&self.bin_dir, &self.executable)
+        }
+
+        fn state(&self, name: &str) -> LinkState {
+            self.links().state(name)
         }
     }
 
@@ -182,10 +193,7 @@ mod tests {
             report.created,
             ["yeehaw-claude-ata", "yeehaw-claude-side-project"]
         );
-        assert_eq!(
-            fs::read_link(fixture.bin_dir.join("yeehaw-claude-ata")).unwrap(),
-            fixture.executable
-        );
+        assert_eq!(fixture.state("yeehaw-claude-ata"), LinkState::Current);
     }
 
     #[test]
@@ -205,43 +213,93 @@ mod tests {
         fixture.links().sync(&accounts(&["ata", "ahmet"])).unwrap();
         let report = fixture.links().sync(&accounts(&["ata"])).unwrap();
         assert_eq!(report.removed, ["yeehaw-claude-ahmet"]);
-        assert!(!fixture.bin_dir.join("yeehaw-claude-ahmet").exists());
+        assert_eq!(fixture.state("yeehaw-claude-ahmet"), LinkState::Missing);
     }
 
     #[test]
     fn links_to_an_old_binary_are_repaired() {
         let fixture = Fixture::new();
-        fs::create_dir_all(&fixture.bin_dir).unwrap();
-        symlink(
-            "/old/place/yeehaw",
-            fixture.bin_dir.join("yeehaw-claude-ata"),
-        )
-        .unwrap();
+        let accounts = accounts(&["ata"]);
+        CommandLinks::new(&fixture.bin_dir, Path::new("/old/place/yeehaw"))
+            .sync(&accounts)
+            .unwrap();
+        assert_eq!(fixture.state("yeehaw-claude-ata"), LinkState::Outdated);
 
-        let report = fixture.links().sync(&accounts(&["ata"])).unwrap();
+        let report = fixture.links().sync(&accounts).unwrap();
 
         assert_eq!(report.created, ["yeehaw-claude-ata"]);
+        assert_eq!(fixture.state("yeehaw-claude-ata"), LinkState::Current);
+    }
+
+    #[test]
+    fn uninstalling_removes_only_yeehaws_own_commands() {
+        let fixture = Fixture::new();
         assert_eq!(
-            fs::read_link(fixture.bin_dir.join("yeehaw-claude-ata")).unwrap(),
-            fixture.executable
+            remove_all_in(&fixture.bin_dir).unwrap(),
+            LinkReport::default()
         );
+        fixture.links().sync(&accounts(&["ata", "ahmet"])).unwrap();
+        let foreign = command_file(&fixture.bin_dir, "old");
+        fs::write(&foreign, "somebody else's\n").unwrap();
+
+        let report = remove_all_in(&fixture.bin_dir).unwrap();
+
+        assert_eq!(report.removed, ["yeehaw-claude-ahmet", "yeehaw-claude-ata"]);
+        assert!(foreign.exists());
     }
 
     #[test]
     fn files_yeehaw_did_not_create_are_never_touched() {
         let fixture = Fixture::new();
         fs::create_dir_all(&fixture.bin_dir).unwrap();
-        fs::write(fixture.bin_dir.join("yeehaw-claude-ata"), "#!/bin/sh\n").unwrap();
-        symlink("/usr/bin/true", fixture.bin_dir.join("yeehaw-claude-old")).unwrap();
+        let taken = command_file(&fixture.bin_dir, "ata");
+        let unrelated = command_file(&fixture.bin_dir, "old");
+        fs::write(&taken, "somebody else's\n").unwrap();
+        fs::write(&unrelated, "somebody else's\n").unwrap();
 
         let report = fixture.links().sync(&accounts(&["ata"])).unwrap();
 
         assert_eq!(report.blocked, ["yeehaw-claude-ata"]);
         assert_eq!(report.removed, Vec::<String>::new());
+        for file in [taken, unrelated] {
+            assert_eq!(fs::read_to_string(file).unwrap(), "somebody else's\n");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_to_other_programs_are_never_touched() {
+        let fixture = Fixture::new();
+        fs::create_dir_all(&fixture.bin_dir).unwrap();
+        let link = fixture.bin_dir.join("yeehaw-claude-old");
+        std::os::unix::fs::symlink("/usr/bin/true", &link).unwrap();
+
+        let report = fixture.links().sync(&accounts(&["ata"])).unwrap();
+
+        assert_eq!(report.removed, Vec::<String>::new());
+        assert!(link.is_symlink());
+    }
+
+    /// The whole chain on Windows: the command starts the binary with the account's name and
+    /// passes on options and the exit code.
+    #[cfg(windows)]
+    #[test]
+    fn a_batch_command_starts_the_binary() {
+        let mut fixture = Fixture::new();
+        fixture.executable = fixture.executable.with_extension("cmd");
+        fs::create_dir_all(fixture.executable.parent().unwrap()).unwrap();
+        fs::write(&fixture.executable, "@echo got %*\r\n@exit /b 7\r\n").unwrap();
+        fixture.links().sync(&accounts(&["Side Project"])).unwrap();
+
+        let output = std::process::Command::new(command_file(&fixture.bin_dir, "side-project"))
+            .arg("--yes")
+            .output()
+            .unwrap();
+
         assert_eq!(
-            fs::read_to_string(fixture.bin_dir.join("yeehaw-claude-ata")).unwrap(),
-            "#!/bin/sh\n"
+            String::from_utf8_lossy(&output.stdout).trim(),
+            "got switch side-project --yes"
         );
-        assert!(fixture.bin_dir.join("yeehaw-claude-old").is_symlink());
+        assert_eq!(output.status.code(), Some(7));
     }
 }

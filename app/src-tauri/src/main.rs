@@ -12,7 +12,6 @@ mod tray;
 mod watch;
 
 use std::process::ExitCode;
-use tauri::RunEvent;
 use tauri_plugin_autostart::MacosLauncher;
 
 /// Passed by the login item: start quietly in the menu bar, without opening the window.
@@ -51,6 +50,8 @@ fn main() -> ExitCode {
         .setup(|app| {
             tray::create(app.handle())?;
             watch::start(app.handle())?;
+            #[cfg(windows)]
+            main_window::darken_title_bar(app.handle());
             if std::env::args().any(|argument| argument == BACKGROUND_FLAG) {
                 #[cfg(target_os = "macos")]
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -68,13 +69,16 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    #[cfg(target_os = "macos")]
     app.run(|app, event| {
         // Clicking Yee-haw in the Dock or Finder while its window is closed opens it again.
-        #[cfg(target_os = "macos")]
-        if let RunEvent::Reopen { .. } = event {
+        if let tauri::RunEvent::Reopen { .. } = event {
             main_window::show(app);
         }
     });
+    // On Windows, starting Yee-haw again does that, through the single-instance plugin.
+    #[cfg(not(target_os = "macos"))]
+    app.run(|_, _| {});
     ExitCode::SUCCESS
 }
 

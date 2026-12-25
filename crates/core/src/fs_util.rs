@@ -10,8 +10,16 @@ use std::{
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 
+#[cfg(unix)]
 const PRIVATE_FILE_MODE: u32 = 0o600;
+#[cfg(unix)]
 const PRIVATE_DIR_MODE: u32 = 0o700;
+
+/// How long another program may keep a file open before a rename gives up.
+#[cfg(windows)]
+const RENAME_PATIENCE: std::time::Duration = std::time::Duration::from_secs(3);
+#[cfg(windows)]
+const RENAME_POLL: std::time::Duration = std::time::Duration::from_millis(25);
 
 /// Writes through a temporary sibling and a rename, so readers see the old file or the new one.
 pub(crate) fn write_atomically(path: &Path, contents: &[u8]) -> Result<()> {
@@ -33,7 +41,7 @@ pub(crate) fn write_atomically(path: &Path, contents: &[u8]) -> Result<()> {
             file.write_all(contents)?;
             file.sync_all()
         })
-        .and_then(|()| fs::rename(&temporary, path));
+        .and_then(|()| rename_patiently(&temporary, path));
     if let Err(error) = written {
         // The temporary file is ours and incomplete; the real file was never touched.
         let _ = fs::remove_file(&temporary);
@@ -53,11 +61,65 @@ pub(crate) fn create_private_dir(path: &Path) -> Result<()> {
 }
 
 pub(crate) fn rename(from: &Path, to: &Path) -> Result<()> {
-    fs::rename(from, to).map_err(Error::io(format!(
+    rename_patiently(from, to).map_err(Error::io(format!(
         "moving {} to {}",
         from.display(),
         to.display()
     )))
+}
+
+#[cfg(not(windows))]
+fn rename_patiently(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::rename(from, to)
+}
+
+/// Windows refuses to rename what another program has open, or a folder with such a file in it.
+/// Virus scanners and the search index do that for a moment at a time.
+#[cfg(windows)]
+fn rename_patiently(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::io::ErrorKind::{PermissionDenied, ResourceBusy};
+    const SHARING_VIOLATION: i32 = 32;
+
+    let deadline = std::time::Instant::now() + RENAME_PATIENCE;
+    loop {
+        match fs::rename(from, to) {
+            Err(error)
+                if (matches!(error.kind(), PermissionDenied | ResourceBusy)
+                    || error.raw_os_error() == Some(SHARING_VIOLATION))
+                    && std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(RENAME_POLL);
+            }
+            outcome => return outcome,
+        }
+    }
+}
+
+/// The file a link points to, or the path itself: replacing a link would cut it off its file.
+#[cfg(windows)]
+pub(crate) fn follow_link(path: &Path) -> Result<PathBuf> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_symlink() => {
+            fs::canonicalize(path).map_err(Error::io_at("reading", path))
+        }
+        _ => Ok(path.to_path_buf()),
+    }
+}
+
+/// `\\?\C:\folder`, as Rust spells resolved paths, as `C:\folder`, which every program accepts.
+#[cfg(windows)]
+pub(crate) fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+    use std::path::{Component, Prefix};
+
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return path;
+    };
+    let Prefix::VerbatimDisk(disk) = prefix.kind() else {
+        return path;
+    };
+    let mut plain = PathBuf::from(format!(r"{}:\", char::from(disk)));
+    plain.extend(path.components().skip(2));
+    plain
 }
 
 /// Missing files read as `None`; every other failure is an error.
@@ -91,6 +153,17 @@ pub(crate) fn same_volume(first: &Path, second: &Path) -> Result<bool> {
             .map_err(Error::io_at("reading", path))
     };
     Ok(device(first)? == device(second)?)
+}
+
+#[cfg(windows)]
+pub(crate) fn same_volume(first: &Path, second: &Path) -> Result<bool> {
+    let volume = |path: &Path| {
+        winapi_util::Handle::from_path_any(path)
+            .and_then(winapi_util::file::information)
+            .map(|information| information.volume_serial_number())
+            .map_err(Error::io_at("reading", path))
+    };
+    Ok(volume(first)? == volume(second)?)
 }
 
 /// Moves `path` to `preferred`, or to `preferred 2`, `preferred 3`, … if that name is taken, the
@@ -147,6 +220,70 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn folders_side_by_side_are_on_the_same_volume() {
+        let folder = tempfile::tempdir().unwrap();
+        let (first, second) = (folder.path().join("a"), folder.path().join("b"));
+        fs::create_dir(&first).unwrap();
+        fs::create_dir(&second).unwrap();
+        assert!(same_volume(&first, &second).unwrap());
+        assert!(same_volume(&first, &folder.path().join("missing")).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_rename_waits_for_a_file_in_use() {
+        let root = tempfile::tempdir().unwrap();
+        let (from, to) = (root.path().join("from"), root.path().join("to"));
+        fs::create_dir(&from).unwrap();
+        let in_use = fs::File::create(from.join("open.txt")).unwrap();
+        assert!(fs::rename(&from, &to).is_err());
+        let program = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(in_use);
+        });
+
+        rename(&from, &to).unwrap();
+
+        program.join().unwrap();
+        assert!(to.join("open.txt").is_file());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_rename_of_a_file_kept_in_use_changes_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let (from, to) = (root.path().join("from"), root.path().join("to"));
+        fs::create_dir(&from).unwrap();
+        let _in_use = fs::File::create(from.join("open.txt")).unwrap();
+
+        assert!(rename(&from, &to).is_err());
+
+        assert!(from.join("open.txt").is_file());
+        assert!(!to.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn resolved_paths_lose_their_prefix() {
+        for (resolved, plain) in [
+            (
+                r"\\?\C:\Users\rider\yeehaw.exe",
+                r"C:\Users\rider\yeehaw.exe",
+            ),
+            (r"C:\Users\rider\yeehaw.exe", r"C:\Users\rider\yeehaw.exe"),
+            (
+                r"\\?\UNC\server\share\yeehaw.exe",
+                r"\\?\UNC\server\share\yeehaw.exe",
+            ),
+        ] {
+            assert_eq!(
+                without_verbatim_prefix(PathBuf::from(resolved)),
+                Path::new(plain)
+            );
+        }
     }
 
     #[test]

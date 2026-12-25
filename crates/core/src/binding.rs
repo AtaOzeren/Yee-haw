@@ -1,4 +1,4 @@
-//! Claude Code picks its Keychain item and settings file from environment variables, which can
+//! Claude Code picks where it saves its login and settings from environment variables, which can
 //! differ between shells and the menu bar app. Switching a different item than the one the
 //! accounts were set up with would file logins under the wrong accounts, so Yee-haw remembers
 //! the storage it was set up with and refuses to work with another.
@@ -55,7 +55,7 @@ impl fmt::Display for StorageBinding {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
-            "Keychain item '{}' and settings file {}",
+            "login '{}' and settings file {}",
             self.credentials_service,
             self.config_file.display()
         )

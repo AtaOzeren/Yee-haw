@@ -21,6 +21,7 @@
   import FreshSetup from "./lib/FreshSetup.svelte";
   import ImportSetup from "./lib/ImportSetup.svelte";
   import NewRiderDialog from "./lib/NewRiderDialog.svelte";
+  import { drawsTitleBar } from "./lib/platform";
   import PosterBoard from "./lib/PosterBoard.svelte";
   import SessionsQuestion from "./lib/SessionsQuestion.svelte";
   import SunsetCowboy from "./lib/SunsetCowboy.svelte";
@@ -176,8 +177,10 @@
 <svelte:window onkeydown={onEscape} />
 
 <main>
-  <!-- The window's title bar, empty but for the window buttons: drag it to move the window. -->
-  <div class="title-bar" data-tauri-drag-region></div>
+  {#if drawsTitleBar}
+    <!-- The window's title bar, empty but for the window buttons: drag it to move the window. -->
+    <div class="title-bar" data-tauri-drag-region></div>
+  {/if}
 
   {#if failure}
     <div class="failure" role="alert">

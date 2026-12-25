@@ -22,9 +22,9 @@ mod target;
 mod test_support;
 
 pub use error::{Error, Result};
-pub use locations::{Environment, Locations};
+pub use locations::{Environment, Locations, REGISTRY_FILE};
 pub use manager::{
     AccountChange, AccountEdit, AccountManager, AccountSummary, Destination, DoctorReport,
-    ImportReport, OwnerQuestion, RemovedAccount, SessionPolicy, SetupQuestions, SetupState,
-    SwitchOutcome, SwitchRequest,
+    ImportReport, OwnerQuestion, RemovedAccount, RemovedData, SessionPolicy, SetupQuestions,
+    SetupState, SwitchOutcome, SwitchRequest,
 };
