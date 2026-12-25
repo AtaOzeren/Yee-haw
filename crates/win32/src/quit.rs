@@ -79,15 +79,20 @@ fn check(code: WIN32_ERROR) -> io::Result<()> {
 mod tests {
     use super::*;
 
+    /// Whoever still holds a handle keeps the number of an ended process valid; here that is
+    /// `child`, elsewhere it can be a virus scanner. There is nothing left to ask then.
     #[test]
-    fn a_process_that_has_ended_is_an_error() {
+    fn a_process_that_has_ended_needs_no_asking() {
         let mut child = std::process::Command::new("cmd")
             .args(["/c", "exit"])
             .spawn()
             .unwrap();
-        let pid = child.id();
         child.wait().unwrap();
-        drop(child);
-        assert!(ask_to_quit(pid).is_err());
+        ask_to_quit(child.id()).unwrap();
+    }
+
+    #[test]
+    fn a_process_that_does_not_exist_is_an_error() {
+        assert!(ask_to_quit(u32::MAX).is_err());
     }
 }
