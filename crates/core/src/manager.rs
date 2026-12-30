@@ -1,12 +1,13 @@
 //! The operations the CLI and the menu bar app offer, each one complete: it takes the lock,
 //! keeps the registry, the folders, the Keychain and the account commands in step, and undoes
-//! its own changes when it fails halfway.
+//! its own changes when it fails halfway. A manager looks after the accounts of one service.
 
 use crate::{
-    Error, Locations, Result,
+    Error, Locations, Result, Service,
     accounts::{Account, AccountId, AccountRequest, Avatar, DisplayName, Registry},
     binding::StorageBinding,
     claude_code::{self, ClaudeCodeTarget},
+    codex::CodexTarget,
     commands::{CommandLinks, LinkReport},
     desktop::DesktopTarget,
     fs_util,
@@ -14,7 +15,7 @@ use crate::{
     lock::SwitchLock,
     platform::System,
     switcher::Switch,
-    target::SwitchPlan,
+    target::{LoginTarget, SwitchPlan, SwitchTarget},
 };
 use std::path::PathBuf;
 
@@ -31,13 +32,13 @@ pub enum SetupState {
 pub enum Destination {
     /// A display name (case ignored) or a command name.
     Account(String),
-    /// The name after `yeehaw-claude-`.
+    /// The name after `yeehaw-claude-` or `yeehaw-chatgpt-`.
     Command(String),
     Previous,
 }
 
-/// What to do when Claude Code sessions are running: they keep the old login in memory and may
-/// write it back to the Keychain when they refresh it.
+/// What to do when sessions of Claude Code or Codex are running: they keep the old login in memory
+/// and may write it back when they refresh it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionPolicy {
     Refuse,
@@ -55,18 +56,30 @@ pub enum SwitchOutcome {
     Switched {
         from: Account,
         to: Account,
-        /// The switch is complete even when Claude Desktop then fails to start.
-        relaunch_error: Option<String>,
+        desktop: DesktopStart,
     },
-    AlreadyActive(Account),
+    AlreadyActive {
+        account: Account,
+        desktop: DesktopStart,
+    },
+}
+
+/// How opening the desktop app went. A switch is complete whatever the answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DesktopStart {
+    Started,
+    Failed(String),
+    /// Only the command line tool is used on this computer.
+    NotInstalled,
 }
 
 #[derive(Debug, Clone)]
 pub struct AccountSummary {
     pub account: Account,
     pub active: bool,
-    pub claude_code_email: Option<String>,
-    /// Whether Claude Desktop already has data for the account (it was logged in before).
+    /// The email, or another short description, of the command line tool's login.
+    pub signed_in_as: Option<String>,
+    /// Whether the desktop app already has data for the account (it was logged in before).
     pub has_desktop_data: bool,
 }
 
@@ -148,6 +161,21 @@ impl AccountManager {
         &self.locations
     }
 
+    pub fn service(&self) -> Service {
+        self.locations.service
+    }
+
+    /// Whether the desktop app or the command line tool has ever been on this computer.
+    pub fn is_service_present(&self) -> bool {
+        let login_storage = match self.service() {
+            Service::Claude => &self.locations.claude_code_config_file,
+            Service::ChatGpt => &self.locations.codex_home,
+        };
+        self.locations.desktop_program.is_some()
+            || fs_util::exists(&self.locations.desktop_data_dir)
+            || fs_util::exists(login_storage)
+    }
+
     pub fn setup_state(&self) -> Result<SetupState> {
         if Registry::load(&self.locations.registry_file())?.is_some() {
             Ok(SetupState::Ready)
@@ -158,14 +186,15 @@ impl AccountManager {
         }
     }
 
-    /// Names the account that is logged in now; Claude Desktop and Claude Code stay as they are.
+    /// Names the account that is logged in now; nothing about that login changes.
     pub fn init(&self, request: AccountRequest) -> Result<AccountChange> {
         let _lock = self.lock()?;
         match self.setup_state()? {
-            SetupState::Ready => return Err(Error::AlreadyInitialized),
+            SetupState::Ready => return Err(Error::AlreadyInitialized(self.service())),
             SetupState::LegacyFound => return Err(Error::LegacySetupFound),
             SetupState::Fresh => {}
         }
+        self.login_target().check_storage()?;
         let registry = Registry::new(request);
         let links = self.save_and_sync(&registry)?;
         StorageBinding::record(&self.locations)?;
@@ -179,7 +208,7 @@ impl AccountManager {
     pub fn import(&self, questions: &dyn SetupQuestions) -> Result<ImportReport> {
         let _lock = self.lock()?;
         if Registry::load(&self.locations.registry_file())?.is_some() {
-            return Err(Error::AlreadyInitialized);
+            return Err(Error::AlreadyInitialized(self.service()));
         }
         let legacy = LegacySetup::detect(&self.locations)?.ok_or(Error::NoLegacySetup)?;
         let (mut registry, moves) = self.registry_from_legacy(&legacy, questions)?;
@@ -243,7 +272,7 @@ impl AccountManager {
     }
 
     /// Moves the account's stored data to the Trash, forgets the account, and only then deletes
-    /// its saved Claude Code login, the one step that cannot be undone (logging in regains it).
+    /// its saved login, the one step that cannot be undone (logging in regains it).
     pub fn remove(&self, query: &str) -> Result<RemovedAccount> {
         let _lock = self.lock()?;
         let mut registry = self.load()?;
@@ -255,7 +284,7 @@ impl AccountManager {
             let preferred = self
                 .locations
                 .trash_dir
-                .join(format!("Yee-haw {}", account.name));
+                .join(trash_name(self.service(), &account));
             Some(fs_util::move_to_free_name(&account_dir, &preferred)?)
         } else {
             None
@@ -272,9 +301,7 @@ impl AccountManager {
                 None => cause,
             });
         }
-        self.system
-            .secrets
-            .delete(&self.locations.claude_code_login_item(id))?;
+        self.login_target().forget(id)?;
         let links = self.links().sync(registry.accounts())?;
         Ok(RemovedAccount {
             account,
@@ -299,30 +326,27 @@ impl AccountManager {
 
     pub fn summaries(&self) -> Result<Vec<AccountSummary>> {
         let registry = self.load()?;
-        let code = self.code_target();
+        let login = self.login_target();
         registry
             .accounts()
             .iter()
             .map(|account| {
                 let active = account.id == registry.active().id;
-                let (profile, desktop_data) = if active {
+                let (signed_in_as, desktop_data) = if active {
                     (
-                        code.active_profile()?,
+                        login.signed_in_as()?,
                         self.locations.desktop_data_dir.clone(),
                     )
                 } else {
                     (
-                        code.stored_profile(account.id)?,
+                        login.stored_signed_in_as(account.id)?,
                         self.locations.desktop_stash(account.id),
                     )
                 };
                 Ok(AccountSummary {
                     account: account.clone(),
                     active,
-                    claude_code_email: profile
-                        .as_ref()
-                        .and_then(claude_code::email)
-                        .map(str::to_owned),
+                    signed_in_as,
                     has_desktop_data: fs_util::exists(&desktop_data),
                 })
             })
@@ -337,50 +361,52 @@ impl AccountManager {
         Ok(self.load()?.active().clone())
     }
 
-    /// The Claude account Claude Code is logged into now, as shown to someone setting up.
-    pub fn claude_code_email(&self) -> Result<Option<String>> {
-        Ok(self
-            .code_target()
-            .active_profile()?
-            .as_ref()
-            .and_then(claude_code::email)
-            .map(str::to_owned))
+    /// Whom the command line tool is logged in as now, as shown to someone setting up.
+    pub fn signed_in_as(&self) -> Result<Option<String>> {
+        self.login_target().signed_in_as()
     }
 
-    pub fn running_claude_code_sessions(&self) -> Result<Vec<u32>> {
-        self.system.processes.claude_code_sessions()
+    /// Sessions of the command line tool outside the desktop app.
+    pub fn running_sessions(&self) -> Result<Vec<u32>> {
+        self.system.processes.cli_sessions()
     }
 
     pub fn started_by_desktop(&self) -> Result<bool> {
         self.system.processes.started_by_desktop()
     }
 
-    /// Quits Claude Desktop, switches both Claude Desktop and Claude Code, and starts Claude
-    /// Desktop again, as the new account or, after a failure, as the old one.
+    /// Quits the desktop app, switches it and the command line tool, and starts the app again, as
+    /// the new account or, after a failure, as the old one.
     pub fn switch(&self, request: &SwitchRequest) -> Result<SwitchOutcome> {
         let _lock = self.lock()?;
         let mut registry = self.load()?;
         let target = resolve_in(&registry, &request.destination)?.clone();
         let current = registry.active().clone();
         if target.id == current.id {
-            self.system.desktop.launch()?;
-            return Ok(SwitchOutcome::AlreadyActive(target));
+            return Ok(SwitchOutcome::AlreadyActive {
+                account: target,
+                desktop: self.start_desktop(),
+            });
         }
         if request.running_sessions == SessionPolicy::Refuse {
-            let sessions = self.running_claude_code_sessions()?;
+            let sessions = self.running_sessions()?;
             if !sessions.is_empty() {
-                return Err(Error::ClaudeCodeRunning(sessions.len()));
+                return Err(self.sessions_running(sessions.len()));
             }
         }
 
         let desktop = DesktopTarget::new(&self.locations);
-        let code = self.code_target();
+        let login = self.login_target();
+        let login: &dyn SwitchTarget = login.as_ref();
         let plan = SwitchPlan {
             from: &current,
             to: &target,
         };
-        let checked = Switch::new(vec![&desktop, &code], plan).check()?;
-        self.system.desktop.quit()?;
+        let checked = Switch::new(vec![&desktop, login], plan).check()?;
+        self.check_no_unknown_copy_runs()?;
+        if let Some(app) = &self.system.desktop {
+            app.quit()?;
+        }
         let registry_file = self.locations.registry_file();
         let switched = checked.run(|| {
             registry.mark_active(target.id)?;
@@ -390,21 +416,38 @@ impl AccountManager {
             Ok(()) => Ok(SwitchOutcome::Switched {
                 from: current,
                 to: target,
-                relaunch_error: self
-                    .system
-                    .desktop
-                    .launch()
-                    .err()
-                    .map(|error| error.to_string()),
+                desktop: self.start_desktop(),
             }),
-            Err(error @ Error::RolledBack { .. }) => match self.system.desktop.launch() {
-                Ok(()) => Err(error),
-                Err(launch) => Err(Error::Inconsistent(format!(
-                    "{error}; Claude Desktop could not be started again: {launch}"
+            Err(error @ Error::RolledBack { .. }) => match self.start_desktop() {
+                DesktopStart::Started | DesktopStart::NotInstalled => Err(error),
+                DesktopStart::Failed(launch) => Err(Error::Inconsistent(format!(
+                    "{error}; {} could not be started again: {launch}",
+                    self.service().desktop_app()
                 ))),
             },
-            // Starting Claude now would create an empty data folder in the way of a manual fix.
+            // Starting the app now would create an empty data folder in the way of a manual fix.
             Err(error) => Err(error),
+        }
+    }
+
+    fn check_no_unknown_copy_runs(&self) -> Result<()> {
+        if self.system.processes.is_unknown_copy_running()? {
+            let app = self.service().desktop_app();
+            return Err(Error::Inconsistent(format!(
+                "a copy of {app} is running that Yee-haw did not find installed and cannot \
+                 restart; quit it and try again"
+            )));
+        }
+        Ok(())
+    }
+
+    fn start_desktop(&self) -> DesktopStart {
+        let Some(app) = &self.system.desktop else {
+            return DesktopStart::NotInstalled;
+        };
+        match app.launch() {
+            Ok(()) => DesktopStart::Started,
+            Err(error) => DesktopStart::Failed(error.to_string()),
         }
     }
 
@@ -414,7 +457,7 @@ impl AccountManager {
         let Some(registry) = Registry::load(&self.locations.registry_file())? else {
             let problem = match self.setup_state()? {
                 SetupState::LegacyFound => Error::LegacySetupFound,
-                _ => Error::NotInitialized,
+                _ => Error::NotInitialized(self.service()),
             };
             return Ok(DoctorReport {
                 problems: vec![problem.to_string()],
@@ -426,10 +469,14 @@ impl AccountManager {
         let active_stash = self.locations.desktop_stash(active.id);
         if fs_util::exists(&active_stash) {
             problems.push(format!(
-                "'{}' is in use, yet its Claude Desktop data is also stored in {}",
+                "'{}' is in use, yet its {} data is also stored in {}",
                 active.name,
+                self.service().desktop_app(),
                 active_stash.display()
             ));
+        }
+        if let Err(error) = self.login_target().check_storage() {
+            problems.push(error.to_string());
         }
         if let Some(legacy) = LegacySetup::detect(&self.locations)?
             && !legacy.stored.is_empty()
@@ -454,18 +501,25 @@ impl AccountManager {
     }
 
     fn load(&self) -> Result<Registry> {
-        let registry =
-            Registry::load(&self.locations.registry_file())?.ok_or(Error::NotInitialized)?;
+        let registry = Registry::load(&self.locations.registry_file())?
+            .ok_or(Error::NotInitialized(self.service()))?;
         StorageBinding::verify(&self.locations)?;
         Ok(registry)
     }
 
     fn confirm_running_sessions(&self, questions: &dyn SetupQuestions) -> Result<()> {
-        let sessions = self.running_claude_code_sessions()?;
+        let sessions = self.running_sessions()?;
         if sessions.is_empty() || questions.allow_running_sessions(sessions.len())? {
             Ok(())
         } else {
-            Err(Error::ClaudeCodeRunning(sessions.len()))
+            Err(self.sessions_running(sessions.len()))
+        }
+    }
+
+    fn sessions_running(&self, count: usize) -> Error {
+        Error::SessionsRunning {
+            service: self.service(),
+            count,
         }
     }
 
@@ -475,10 +529,24 @@ impl AccountManager {
     }
 
     fn links(&self) -> CommandLinks<'_> {
-        CommandLinks::new(&self.locations.bin_dir, &self.locations.executable)
+        CommandLinks {
+            service: self.service(),
+            bin_dir: &self.locations.bin_dir,
+            executable: &self.locations.executable,
+        }
     }
 
-    fn code_target(&self) -> ClaudeCodeTarget<'_> {
+    fn login_target(&self) -> Box<dyn LoginTarget + '_> {
+        match self.service() {
+            Service::Claude => Box::new(self.claude_code()),
+            Service::ChatGpt => Box::new(CodexTarget::new(
+                self.system.secrets.as_ref(),
+                &self.locations,
+            )),
+        }
+    }
+
+    fn claude_code(&self) -> ClaudeCodeTarget<'_> {
         ClaudeCodeTarget::new(self.system.secrets.as_ref(), &self.locations)
     }
 
@@ -520,7 +588,7 @@ impl AccountManager {
         registry: &Registry,
         questions: &dyn SetupQuestions,
     ) -> Result<Option<Account>> {
-        let Some(profile) = self.code_target().active_profile()? else {
+        let Some(profile) = self.claude_code().active_profile()? else {
             return Ok(None);
         };
         if registry.accounts().len() == 1 {
@@ -547,7 +615,7 @@ impl AccountManager {
         let Some(owner) = owner.filter(|owner| owner.id != active.id) else {
             return registry.save(&registry_file);
         };
-        let code = self.code_target();
+        let code = self.claude_code();
         let plan = SwitchPlan {
             from: owner,
             to: &active,
@@ -563,6 +631,14 @@ fn resolve_in<'r>(registry: &'r Registry, destination: &Destination) -> Result<&
         Destination::Account(query) => registry.find(query),
         Destination::Command(command) => registry.find_by_command(command),
         Destination::Previous => registry.previous().ok_or(Error::NoPreviousAccount),
+    }
+}
+
+/// What a removed account's data is called in the Trash.
+fn trash_name(service: Service, account: &Account) -> String {
+    match service {
+        Service::Claude => format!("Yee-haw {}", account.name),
+        Service::ChatGpt => format!("Yee-haw ChatGPT {}", account.name),
     }
 }
 
@@ -602,5 +678,7 @@ fn undo_moves(moves: &[FolderMove]) -> Result<()> {
     first_failure.map_or(Ok(()), Err)
 }
 
+#[cfg(test)]
+mod chatgpt_tests;
 #[cfg(test)]
 mod tests;

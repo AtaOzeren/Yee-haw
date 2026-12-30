@@ -1,7 +1,7 @@
 //! The folder layout of the `claude-switch` script that Yee-haw replaces. Names are read from
 //! the folders; none are assumed.
 
-use crate::{Error, Locations, Result, fs_util};
+use crate::{Error, Locations, Result, Service, fs_util};
 use std::{fs, path::PathBuf};
 
 const STORED_FOLDER_PREFIX: &str = "Claude.account-";
@@ -22,7 +22,11 @@ pub struct LegacySetup {
 }
 
 impl LegacySetup {
+    /// The script only knew Claude, so other services never have such a setup.
     pub fn detect(locations: &Locations) -> Result<Option<Self>> {
+        if locations.service != Service::Claude {
+            return Ok(None);
+        }
         let active = fs_util::read_optional(&locations.desktop_data_dir.join(ACTIVE_MARKER))?
             .map(|name| name.trim().to_owned())
             .filter(|name| !name.is_empty());
