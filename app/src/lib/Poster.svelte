@@ -3,8 +3,10 @@
   import AvatarIcon from "./AvatarIcon.svelte";
   import { tiltOf, tintOf, tornEdge } from "./looks";
   import { trashName } from "./platform";
+  import { wordsOf, type ServiceName } from "./services";
 
   interface Props {
+    service: ServiceName;
     account: Account;
     disabled: boolean;
     /** Just switched to: the star is stamped on and dust flies. */
@@ -16,15 +18,16 @@
     onremove: (account: Account) => void;
   }
 
-  let { account, disabled, stamped, entrance, onswitch, onedit, onremove }: Props = $props();
+  let { service, account, disabled, stamped, entrance, onswitch, onedit, onremove }: Props = $props();
 
   type Mode = "view" | "menu" | "confirmingRemoval";
   let mode = $state<Mode>("view");
 
   const detail = $derived(
-    !account.active && !account.hasDesktopData
-      ? "Log in on first ride"
-      : (account.claudeCodeEmail ?? "Claude Code: not logged in"),
+    account.signedInAs ??
+      (account.active || account.hasDesktopData
+        ? `${wordsOf(service).cli}: not logged in`
+        : "Log in on first ride"),
   );
 
   /** Escape backs out of this poster's menu or question instead of closing the panel. */

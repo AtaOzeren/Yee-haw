@@ -4,14 +4,18 @@
   import Dialog from "./Dialog.svelte";
   import { focusOnMount } from "./focus";
   import { tintOf } from "./looks";
+  import { wordsOf, type ServiceName } from "./services";
 
   interface Props {
+    service: ServiceName;
     account: Account;
     onconfirm: () => void;
     oncancel: () => void;
   }
 
-  let { account, onconfirm, oncancel }: Props = $props();
+  let { service, account, onconfirm, oncancel }: Props = $props();
+
+  const words = $derived(wordsOf(service));
 </script>
 
 <Dialog labelledby="ride-title" role="alertdialog" width={250}>
@@ -19,7 +23,7 @@
     <AvatarIcon icon={account.icon} size={34} />
   </span>
   <h2 id="ride-title" class="display">Ride as {account.name}?</h2>
-  <p>Claude Desktop restarts as {account.name}, and Claude Code switches with it.</p>
+  <p>{words.desktopApp} restarts as {account.name}, and {words.cli} switches with it.</p>
   <div class="row">
     <button class="stamp-button quiet" onclick={oncancel}>Stay</button>
     <button class="stamp-button" onclick={onconfirm} use:focusOnMount>Ride</button>

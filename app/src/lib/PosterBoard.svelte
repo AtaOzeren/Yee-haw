@@ -1,8 +1,10 @@
 <script lang="ts">
   import type { Account } from "./api";
   import Poster from "./Poster.svelte";
+  import type { ServiceName } from "./services";
 
   interface Props {
+    service: ServiceName;
     accounts: Account[];
     disabled: boolean;
     /** Command name of the account just switched to. */
@@ -15,6 +17,7 @@
   }
 
   let {
+    service,
     accounts,
     disabled,
     stampedCommand,
@@ -28,6 +31,7 @@
 <ul>
   {#each accounts as account, order (account.command)}
     <Poster
+      {service}
       {account}
       {disabled}
       stamped={account.command === stampedCommand}
