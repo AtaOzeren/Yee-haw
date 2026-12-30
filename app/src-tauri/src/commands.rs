@@ -1,16 +1,23 @@
 //! What the board window can ask for. Every command runs on a worker thread: switching waits for
-//! Claude Desktop to quit, which must not freeze the window.
+//! a desktop app to quit, which must not freeze the window.
 
 use crate::{engine::Engine, links::Link, tray};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 use yeehaw_core::{
-    AccountEdit, AccountManager, AccountSummary, Destination, Error, OwnerQuestion, SessionPolicy,
-    SetupQuestions, SetupState, SwitchOutcome, SwitchRequest,
+    AccountEdit, AccountManager, AccountSummary, DesktopStart, Destination, Error, OwnerQuestion,
+    Service, SessionPolicy, SetupQuestions, SetupState, SwitchOutcome, SwitchRequest,
     accounts::{AccountId, AccountRequest, Avatar, AvatarColor, AvatarIcon, DisplayName},
     legacy::LegacySetup,
 };
+
+/// One tab of the board per service.
+#[derive(Serialize)]
+pub struct Board {
+    claude: ServiceState,
+    chatgpt: ServiceState,
+}
 
 #[derive(Serialize)]
 #[serde(
@@ -18,19 +25,27 @@ use yeehaw_core::{
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-pub enum BoardState {
+pub enum ServiceState {
+    /// The service has never been used on this computer.
+    Absent,
     /// Nothing set up: the board asks for a name for the account logged in now.
     Fresh {
-        claude_code_email: Option<String>,
+        signed_in_as: Option<String>,
     },
     /// A claude-switch setup waits to be brought in.
     LegacyFound {
         active: Option<String>,
         stored: Vec<String>,
-        claude_code_email: Option<String>,
+        signed_in_as: Option<String>,
     },
     Ready {
         accounts: Vec<AccountView>,
+    },
+    /// The accounts cannot be read; those of the other service still can.
+    Unreadable {
+        message: String,
+        /// Without any, the trouble only matters to someone who sets the service up.
+        has_accounts: bool,
     },
 }
 
@@ -42,7 +57,7 @@ pub struct AccountView {
     icon: AvatarIcon,
     color: AvatarColor,
     active: bool,
-    claude_code_email: Option<String>,
+    signed_in_as: Option<String>,
     has_desktop_data: bool,
 }
 
@@ -54,7 +69,7 @@ impl From<AccountSummary> for AccountView {
             icon: summary.account.avatar.icon,
             color: summary.account.avatar.color,
             active: summary.active,
-            claude_code_email: summary.claude_code_email,
+            signed_in_as: summary.signed_in_as,
             has_desktop_data: summary.has_desktop_data,
         }
     }
@@ -76,23 +91,34 @@ pub struct SwitchView {
     rename_all_fields = "camelCase"
 )]
 pub enum RideTrouble {
-    /// Claude Code sessions are running: the board asks before switching anyway.
-    ClaudeCodeRunning {
+    /// Sessions of the command line tool are running: the board asks before switching anyway.
+    SessionsRunning {
+        service: Service,
         command: String,
         count: usize,
     },
     Failed {
         message: String,
     },
-    /// Switched, but Claude Desktop did not start again.
+    /// Switched, but the desktop app did not start again.
     RelaunchFailed {
+        service: Service,
         account: String,
         error: String,
     },
 }
 
+/// An account picked in the menu bar menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ride {
+    pub service: Service,
+    /// The account's command name.
+    pub command: String,
+}
+
 impl RideTrouble {
-    fn of(command: String, outcome: CommandResult<SwitchView>) -> Option<Self> {
+    fn of(ride: Ride, outcome: CommandResult<SwitchView>) -> Option<Self> {
+        let Ride { service, command } = ride;
         match outcome {
             Ok(SwitchView {
                 relaunch_error: None,
@@ -101,16 +127,22 @@ impl RideTrouble {
             Ok(SwitchView {
                 account,
                 relaunch_error: Some(error),
-            }) => Some(Self::RelaunchFailed { account, error }),
-            Err(CommandError::ClaudeCodeRunning { count }) => {
-                Some(Self::ClaudeCodeRunning { command, count })
-            }
+            }) => Some(Self::RelaunchFailed {
+                service,
+                account,
+                error,
+            }),
+            Err(CommandError::SessionsRunning { count }) => Some(Self::SessionsRunning {
+                service,
+                command,
+                count,
+            }),
             Err(CommandError::Failed { message }) => Some(Self::Failed { message }),
         }
     }
 }
 
-/// Running Claude Code sessions get their own error so the board can ask before trying again.
+/// Running sessions get their own error so the board can ask before trying again.
 #[derive(Debug, Serialize)]
 #[serde(
     tag = "kind",
@@ -118,14 +150,14 @@ impl RideTrouble {
     rename_all_fields = "camelCase"
 )]
 pub enum CommandError {
-    ClaudeCodeRunning { count: usize },
+    SessionsRunning { count: usize },
     Failed { message: String },
 }
 
 impl From<Error> for CommandError {
     fn from(error: Error) -> Self {
         match error {
-            Error::ClaudeCodeRunning(count) => Self::ClaudeCodeRunning { count },
+            Error::SessionsRunning { count, .. } => Self::SessionsRunning { count },
             other => Self::Failed {
                 message: other.to_string(),
             },
@@ -135,7 +167,7 @@ impl From<Error> for CommandError {
 
 type CommandResult<T> = Result<T, CommandError>;
 
-/// The board's answer to "Claude Code sessions are running".
+/// The board's answer to "Claude Code sessions are running", or Codex's.
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Sessions {
@@ -186,45 +218,89 @@ impl SetupQuestions for ImportAnswers {
 }
 
 #[tauri::command]
-pub async fn board_state(app: AppHandle) -> CommandResult<BoardState> {
-    run(app, |manager| match manager.setup_state()? {
-        SetupState::Fresh => Ok(BoardState::Fresh {
-            claude_code_email: manager.claude_code_email()?,
+pub async fn board_state(app: AppHandle) -> CommandResult<Board> {
+    on_worker(move || {
+        let engine = app.state::<Engine>();
+        let state_of = |service| {
+            engine
+                .manager(service)
+                .and_then(|manager| service_state(&manager))
+                .unwrap_or_else(|error| match (error, engine.has_accounts(service)) {
+                    (Error::DesktopNotInstalled(_), false) => ServiceState::Absent,
+                    (error, has_accounts) => ServiceState::Unreadable {
+                        message: error.to_string(),
+                        has_accounts,
+                    },
+                })
+        };
+        Board {
+            claude: state_of(Service::Claude),
+            chatgpt: state_of(Service::ChatGpt),
+        }
+    })
+    .await
+}
+
+fn service_state(manager: &AccountManager) -> yeehaw_core::Result<ServiceState> {
+    match manager.setup_state()? {
+        SetupState::Fresh if !manager.is_service_present() => Ok(ServiceState::Absent),
+        SetupState::Fresh => Ok(ServiceState::Fresh {
+            signed_in_as: manager.signed_in_as()?,
         }),
         SetupState::LegacyFound => {
             let legacy = LegacySetup::detect(manager.locations())?.ok_or(Error::NoLegacySetup)?;
-            Ok(BoardState::LegacyFound {
+            Ok(ServiceState::LegacyFound {
                 stored: legacy.stored_names(),
                 active: legacy.active,
-                claude_code_email: manager.claude_code_email()?,
+                signed_in_as: manager.signed_in_as()?,
             })
         }
-        SetupState::Ready => Ok(BoardState::Ready {
+        SetupState::Ready => Ok(ServiceState::Ready {
             accounts: manager
                 .summaries()?
                 .into_iter()
                 .map(AccountView::from)
                 .collect(),
         }),
+    }
+}
+
+/// A name for a new account of a service.
+#[derive(Debug, Deserialize)]
+pub struct NewAccount {
+    service: Service,
+    name: String,
+}
+
+impl NewAccount {
+    fn request(&self) -> yeehaw_core::Result<AccountRequest> {
+        DisplayName::parse(&self.name).map(AccountRequest::named)
+    }
+}
+
+#[tauri::command]
+pub async fn init_account(app: AppHandle, account: NewAccount) -> CommandResult<()> {
+    let request = account.request()?;
+    changing(app, account.service, move |manager| {
+        manager.init(request).map(|_| ())
     })
     .await
 }
 
 #[tauri::command]
-pub async fn init_account(app: AppHandle, name: String) -> CommandResult<()> {
-    let request = AccountRequest::named(DisplayName::parse(&name)?);
-    changing(app, move |manager| manager.init(request).map(|_| ())).await
-}
-
-#[tauri::command]
 pub async fn import_setup(app: AppHandle, answers: ImportAnswers) -> CommandResult<()> {
-    changing(app, move |manager| manager.import(&answers).map(|_| ())).await
+    // The script only ever knew Claude.
+    changing(app, Service::Claude, move |manager| {
+        manager.import(&answers).map(|_| ())
+    })
+    .await
 }
 
-/// Which account to switch to, and the answer about running Claude Code sessions.
+/// Which account to switch to, and the answer about running sessions.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SwitchChoice {
+    service: Service,
     command: String,
     sessions: Sessions,
 }
@@ -235,51 +311,60 @@ pub async fn switch_account(app: AppHandle, choice: SwitchChoice) -> CommandResu
         destination: Destination::Command(choice.command),
         running_sessions: choice.sessions.into(),
     };
-    changing(app, move |manager| {
+    changing(app, choice.service, move |manager| {
         refuse_when_started_by_desktop(manager, &request.destination)?;
-        Ok(match manager.switch(&request)? {
-            SwitchOutcome::Switched {
-                to, relaunch_error, ..
-            } => SwitchView {
-                account: to.name.to_string(),
-                relaunch_error,
-            },
-            SwitchOutcome::AlreadyActive(account) => SwitchView {
-                account: account.name.to_string(),
-                relaunch_error: None,
-            },
-        })
+        manager.switch(&request).map(SwitchView::from)
     })
     .await
 }
 
-/// Switches to the account picked in the menu bar menu without asking first. Running Claude
-/// Code sessions stop the switch, so the board can ask about them.
-pub async fn switch_from_menu_bar(app: AppHandle, command: String) -> Option<RideTrouble> {
-    let choice = SwitchChoice {
-        command: command.clone(),
-        sessions: Sessions::Refuse,
-    };
-    RideTrouble::of(command, switch_account(app, choice).await)
+impl From<SwitchOutcome> for SwitchView {
+    fn from(outcome: SwitchOutcome) -> Self {
+        let (account, desktop) = match outcome {
+            SwitchOutcome::Switched { to, desktop, .. } => (to, desktop),
+            SwitchOutcome::AlreadyActive { account, desktop } => (account, desktop),
+        };
+        Self {
+            account: account.name.to_string(),
+            relaunch_error: match desktop {
+                DesktopStart::Failed(error) => Some(error),
+                DesktopStart::Started | DesktopStart::NotInstalled => None,
+            },
+        }
+    }
 }
 
-/// Where to start Yee-haw so that it does not belong to Claude Desktop.
+/// Switches to the account picked in the menu bar menu without asking first. Running sessions
+/// stop the switch, so the board can ask about them.
+pub async fn switch_from_menu_bar(app: AppHandle, ride: Ride) -> Option<RideTrouble> {
+    let choice = SwitchChoice {
+        service: ride.service,
+        command: ride.command.clone(),
+        sessions: Sessions::Refuse,
+    };
+    RideTrouble::of(ride, switch_account(app, choice).await)
+}
+
+/// Where to start Yee-haw so that it does not belong to a desktop app it has to quit.
 const START_FROM: &str = if cfg!(windows) {
     "the Start menu"
-} else {
+} else if cfg!(target_os = "macos") {
     "Finder or Terminal.app"
+} else {
+    "the applications menu"
 };
 
-/// Quitting Claude Desktop ends every process it started; an app launched from Claude's own
+/// Quitting a desktop app ends every process it started; a Yee-haw launched from the app's own
 /// terminal (for example during development) would be stopped halfway through the switch.
 fn refuse_when_started_by_desktop(
     manager: &AccountManager,
     destination: &Destination,
 ) -> yeehaw_core::Result<()> {
-    let quits_claude = manager.resolve(destination)?.id != manager.active_account()?.id;
-    if quits_claude && manager.started_by_desktop()? {
+    let quits_the_app = manager.resolve(destination)?.id != manager.active_account()?.id;
+    if quits_the_app && manager.started_by_desktop()? {
+        let app = manager.service().desktop_app();
         return Err(Error::Inconsistent(format!(
-            "Yee-haw was started from Claude Desktop's terminal, so quitting Claude would stop it \
+            "Yee-haw was started from a terminal in {app}, so quitting {app} would stop it \
              halfway; start Yee-haw from {START_FROM} to switch"
         )));
     }
@@ -287,15 +372,19 @@ fn refuse_when_started_by_desktop(
 }
 
 #[tauri::command]
-pub async fn add_account(app: AppHandle, name: String) -> CommandResult<()> {
-    let request = AccountRequest::named(DisplayName::parse(&name)?);
-    changing(app, move |manager| manager.add(request).map(|_| ())).await
+pub async fn add_account(app: AppHandle, account: NewAccount) -> CommandResult<()> {
+    let request = account.request()?;
+    changing(app, account.service, move |manager| {
+        manager.add(request).map(|_| ())
+    })
+    .await
 }
 
 /// An account's new name and look, from the board's edit dialog.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Edit {
+    service: Service,
     command: String,
     name: String,
     icon: AvatarIcon,
@@ -311,15 +400,25 @@ pub async fn edit_account(app: AppHandle, edit: Edit) -> CommandResult<()> {
             color: edit.color,
         },
     };
-    changing(app, move |manager| {
+    changing(app, edit.service, move |manager| {
         manager.edit(&edit.command, change).map(|_| ())
     })
     .await
 }
 
+/// The account to remove.
+#[derive(Debug, Deserialize)]
+pub struct Removal {
+    service: Service,
+    command: String,
+}
+
 #[tauri::command]
-pub async fn remove_account(app: AppHandle, command: String) -> CommandResult<()> {
-    changing(app, move |manager| manager.remove(&command).map(|_| ())).await
+pub async fn remove_account(app: AppHandle, removal: Removal) -> CommandResult<()> {
+    changing(app, removal.service, move |manager| {
+        manager.remove(&removal.command).map(|_| ())
+    })
+    .await
 }
 
 /// Opens one of the About page's links in the browser.
@@ -337,30 +436,30 @@ pub async fn quit(app: AppHandle) {
     app.exit(0);
 }
 
-/// Runs `work` on a worker thread with a fresh `AccountManager`.
-async fn run<T: Send + 'static>(
-    app: AppHandle,
-    work: impl FnOnce(&AccountManager) -> yeehaw_core::Result<T> + Send + 'static,
+async fn on_worker<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
 ) -> CommandResult<T> {
-    let outcome = tauri::async_runtime::spawn_blocking(move || {
-        let manager = app.state::<Engine>().manager()?;
-        work(&manager)
-    })
-    .await
-    .map_err(|error| CommandError::Failed {
-        message: format!("the request stopped unexpectedly: {error}"),
-    })?;
-    Ok(outcome?)
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|error| CommandError::Failed {
+            message: format!("the request stopped unexpectedly: {error}"),
+        })
 }
 
-/// Like `run`, for requests that change accounts: the menu bar follows right away.
+/// Runs `work` on a worker thread with a fresh `AccountManager`; the menu bar follows right away.
 async fn changing<T: Send + 'static>(
     app: AppHandle,
+    service: Service,
     work: impl FnOnce(&AccountManager) -> yeehaw_core::Result<T> + Send + 'static,
 ) -> CommandResult<T> {
-    let outcome = run(app.clone(), work).await;
+    let handle = app.clone();
+    let outcome = on_worker(move || {
+        let manager = handle.state::<Engine>().manager(service)?;
+        work(&manager)
+    })
+    .await;
     tray::refresh(&app);
-    outcome
+    Ok(outcome??)
 }
 
 #[cfg(test)]
@@ -386,30 +485,81 @@ mod tests {
 
     #[test]
     fn board_state_matches_the_typescript_types() {
-        let fresh = BoardState::Fresh {
-            claude_code_email: Some("a@example.com".to_owned()),
+        let board = Board {
+            claude: ServiceState::LegacyFound {
+                active: None,
+                stored: vec!["ahmet".to_owned()],
+                signed_in_as: None,
+            },
+            chatgpt: ServiceState::Fresh {
+                signed_in_as: Some("a@example.com".to_owned()),
+            },
         };
         assert_eq!(
-            serde_json::to_value(fresh).unwrap(),
-            json!({"kind": "fresh", "claudeCodeEmail": "a@example.com"})
+            serde_json::to_value(board).unwrap(),
+            json!({
+                "claude": {
+                    "kind": "legacyFound", "active": null, "stored": ["ahmet"], "signedInAs": null
+                },
+                "chatgpt": {"kind": "fresh", "signedInAs": "a@example.com"},
+            })
         );
-        let legacy = BoardState::LegacyFound {
-            active: None,
-            stored: vec!["ahmet".to_owned()],
-            claude_code_email: None,
-        };
+    }
+
+    #[test]
+    fn a_tab_without_accounts_matches_the_typescript_types() {
+        let state = |state: ServiceState| serde_json::to_value(state).unwrap();
+        assert_eq!(state(ServiceState::Absent), json!({"kind": "absent"}));
+        let message = "two copies".to_owned();
         assert_eq!(
-            serde_json::to_value(legacy).unwrap(),
-            json!({"kind": "legacyFound", "active": null, "stored": ["ahmet"], "claudeCodeEmail": null})
+            state(ServiceState::Unreadable {
+                message,
+                has_accounts: true
+            }),
+            json!({"kind": "unreadable", "message": "two copies", "hasAccounts": true})
+        );
+    }
+
+    #[test]
+    fn every_way_the_app_can_start_reaches_the_board() {
+        let relaunch_error = |desktop| {
+            SwitchView::from(SwitchOutcome::AlreadyActive {
+                account: accounts().remove(0),
+                desktop,
+            })
+            .relaunch_error
+        };
+        assert_eq!(relaunch_error(DesktopStart::Started), None);
+        assert_eq!(relaunch_error(DesktopStart::NotInstalled), None);
+        assert_eq!(
+            relaunch_error(DesktopStart::Failed("timed out".to_owned())).as_deref(),
+            Some("timed out")
+        );
+    }
+
+    #[test]
+    fn account_arguments_match_the_typescript_calls() {
+        let account: NewAccount =
+            serde_json::from_value(json!({"service": "chatgpt", "name": " Work "})).unwrap();
+        assert_eq!(account.service, Service::ChatGpt);
+        assert_eq!(account.request().unwrap().name.as_str(), "Work");
+        let removal: Removal =
+            serde_json::from_value(json!({"service": "claude", "command": "work"})).unwrap();
+        assert_eq!(
+            (removal.service, removal.command.as_str()),
+            (Service::Claude, "work")
         );
     }
 
     #[test]
     fn running_sessions_reach_the_board_as_their_own_error() {
-        let error = CommandError::from(Error::ClaudeCodeRunning(2));
+        let error = CommandError::from(Error::SessionsRunning {
+            service: Service::ChatGpt,
+            count: 2,
+        });
         assert_eq!(
             serde_json::to_value(error).unwrap(),
-            json!({"kind": "claudeCodeRunning", "count": 2})
+            json!({"kind": "sessionsRunning", "count": 2})
         );
         let error = CommandError::from(Error::NoPreviousAccount);
         assert_eq!(serde_json::to_value(error).unwrap()["kind"], "failed");
@@ -450,17 +600,21 @@ mod tests {
 
     #[test]
     fn switch_arguments_match_the_typescript_call() {
-        let choice: SwitchChoice =
-            serde_json::from_value(json!({"command": "ahmet", "sessions": "refuse"})).unwrap();
+        let choice: SwitchChoice = serde_json::from_value(
+            json!({"service": "chatgpt", "command": "ahmet", "sessions": "refuse"}),
+        )
+        .unwrap();
+        assert_eq!(choice.service, Service::ChatGpt);
         assert_eq!(choice.command, "ahmet");
         assert!(matches!(choice.sessions, Sessions::Refuse));
     }
 
     #[test]
     fn edit_matches_the_typescript_call() {
-        let edit: Edit = serde_json::from_value(
-            json!({"command": "ata", "name": "Ata Bey", "icon": "wagon-wheel", "color": "sage"}),
-        )
+        let edit: Edit = serde_json::from_value(json!({
+            "service": "chatgpt", "command": "ata", "name": "Ata Bey",
+            "icon": "wagon-wheel", "color": "sage"
+        }))
         .unwrap();
         assert_eq!(
             (edit.command.as_str(), edit.name.as_str()),
@@ -476,7 +630,11 @@ mod tests {
     }
 
     fn ride_trouble(outcome: CommandResult<SwitchView>) -> Option<RideTrouble> {
-        RideTrouble::of("ahmet".to_owned(), outcome)
+        let ride = Ride {
+            service: Service::ChatGpt,
+            command: "ahmet".to_owned(),
+        };
+        RideTrouble::of(ride, outcome)
     }
 
     #[test]
@@ -497,13 +655,15 @@ mod tests {
         assert_eq!(
             ride_trouble(Ok(not_relaunched)),
             Some(RideTrouble::RelaunchFailed {
+                service: Service::ChatGpt,
                 account: "ahmet".to_owned(),
                 error: "timed out".to_owned()
             })
         );
         assert_eq!(
-            ride_trouble(Err(CommandError::ClaudeCodeRunning { count: 2 })),
-            Some(RideTrouble::ClaudeCodeRunning {
+            ride_trouble(Err(CommandError::SessionsRunning { count: 2 })),
+            Some(RideTrouble::SessionsRunning {
+                service: Service::ChatGpt,
                 command: "ahmet".to_owned(),
                 count: 2
             })
@@ -521,21 +681,26 @@ mod tests {
 
     #[test]
     fn ride_trouble_matches_the_typescript_type() {
-        let running = RideTrouble::ClaudeCodeRunning {
+        let running = RideTrouble::SessionsRunning {
+            service: Service::Claude,
             command: "ahmet".to_owned(),
             count: 1,
         };
         assert_eq!(
             serde_json::to_value(running).unwrap(),
-            json!({"kind": "claudeCodeRunning", "command": "ahmet", "count": 1})
+            json!({"kind": "sessionsRunning", "service": "claude", "command": "ahmet", "count": 1})
         );
         let not_relaunched = RideTrouble::RelaunchFailed {
+            service: Service::ChatGpt,
             account: "ahmet".to_owned(),
             error: "timed out".to_owned(),
         };
         assert_eq!(
             serde_json::to_value(not_relaunched).unwrap(),
-            json!({"kind": "relaunchFailed", "account": "ahmet", "error": "timed out"})
+            json!({
+                "kind": "relaunchFailed", "service": "chatgpt", "account": "ahmet",
+                "error": "timed out"
+            })
         );
     }
 }

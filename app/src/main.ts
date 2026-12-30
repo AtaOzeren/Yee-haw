@@ -13,7 +13,7 @@ async function start(): Promise<void> {
   if (!target) {
     throw new Error("The page has no #app element to show the board in.");
   }
-  document.documentElement.classList.toggle("windows", __WINDOWS__);
+  document.documentElement.classList.toggle("windows", __SYSTEM__ === "windows");
   // The board's own opening line-up greets the user; view transitions start with the first change.
   mount(App, { target, intro: false });
 }

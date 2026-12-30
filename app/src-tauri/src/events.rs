@@ -3,7 +3,7 @@
 /// Sent to the window when it is shown, so it reloads the accounts.
 pub const SHOWN: &str = "shown";
 
-/// Sent when `accounts.toml` changes, for example after a switch in the terminal.
+/// Sent when a list of accounts changes, for example after a switch in the terminal.
 pub const ACCOUNTS_CHANGED: &str = "accounts-changed";
 
 /// Sent with a `RideTrouble` when a switch picked in the menu bar menu needs an answer or went

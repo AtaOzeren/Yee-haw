@@ -1,0 +1,2 @@
+# Names that look like code to the documentation lint.
+doc-valid-idents = ["AppImage", "ChatGPT", "GLib", "KWallet", ".."]

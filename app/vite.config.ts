@@ -5,13 +5,18 @@ import { defineConfig } from "vite";
 const DEV_PORT = 1420;
 
 // Tauri names the system it builds for; without Tauri it is the one this runs on. To design the
-// Windows version in a browser on a Mac, set TAURI_ENV_PLATFORM=windows.
-const platform = process.env.TAURI_ENV_PLATFORM ?? process.platform;
-const isWindows = platform === "windows" || platform === "win32";
+// Windows or Linux version in a browser on a Mac, set TAURI_ENV_PLATFORM=windows or linux.
+const SYSTEMS: Record<string, string> = {
+  darwin: "macos",
+  win32: "windows",
+  windows: "windows",
+  linux: "linux",
+};
+const system = SYSTEMS[process.env.TAURI_ENV_PLATFORM ?? process.platform] ?? "linux";
 
 export default defineConfig({
   plugins: [svelte()],
-  define: { __WINDOWS__: JSON.stringify(isWindows) },
+  define: { __SYSTEM__: JSON.stringify(system) },
   clearScreen: false,
   server: {
     port: DEV_PORT,
@@ -20,7 +25,7 @@ export default defineConfig({
   },
   build: {
     // The panel runs in macOS's own WebKit, so modern Safari features are available. Windows'
-    // WebView2 updates itself and understands them too.
+    // WebView2 updates itself and understands them too, and so does Linux's WebKitGTK.
     target: "safari16",
   },
 });
