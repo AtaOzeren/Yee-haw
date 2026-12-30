@@ -35,13 +35,31 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The app does not support Linux yet; Linux checks the core and the CLI.
+  # Built on the oldest supported Ubuntu: a program needs at least the C library it was built with.
+  # The packages can be tried on a Linux computer, like the Windows installer.
   linux:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x64
+          - runner: ubuntu-22.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 22
       - uses: Swatinem/rust-cache@v2
-      - run: make check CARGO_SCOPE="--workspace --exclude yeehaw-app"
+      - run: ./scripts/linux-packages.sh
+      - run: make check
+      - run: make dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-${{ matrix.arch }}
+          path: |
+            target/release/bundle/deb/*.deb
+            target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+          retention-days: 14
