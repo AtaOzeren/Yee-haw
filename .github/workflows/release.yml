@@ -1,9 +1,9 @@
 name: Release
 
-# A new tag such as v0.1.0 builds the universal macOS app and the Windows installer and attaches
-# both to the tag's release. A tag pushed from git gets a draft release that waits for the owner
+# A new tag such as v0.1.0 builds the universal macOS app, the Windows installer and the Linux
+# packages and attaches them to the tag's release. A tag pushed from git gets a draft release that waits for the owner
 # to publish it; a release published on GitHub's Releases page creates its tag itself and gets the
-# files added. Nothing is attached unless both systems build.
+# files added. Nothing is attached unless every system builds.
 on:
   push:
     tags: ["v*"]
@@ -58,8 +58,36 @@ jobs:
           path: target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
 
+  # On the oldest supported Ubuntu: a program needs at least the C library it was built with.
+  linux:
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x64
+          - runner: ubuntu-22.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: Swatinem/rust-cache@v2
+      - run: ./scripts/linux-packages.sh
+      - run: make check
+      - run: make dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-${{ matrix.arch }}
+          path: |
+            target/release/bundle/deb/*.deb
+            target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+
   publish:
-    needs: [macos, windows]
+    needs: [macos, windows, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -73,10 +101,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          mapfile -t files < <(find files -type f)
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" files/* --clobber
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" files/* \
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" \
               --draft \
               --title "Yee-haw ${GITHUB_REF_NAME#v}" \
               --notes-file .github/release-notes.md \

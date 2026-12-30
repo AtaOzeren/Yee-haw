@@ -1,21 +1,22 @@
 # Yee-haw
 
-Switch Claude Desktop and Claude Code between your accounts in one click.
+Switch Claude and ChatGPT between your accounts in one click.
 
 ![The Yee-haw board: a wanted poster for every account, a cowboy against the sunset](.github/images/board.png)
 
-Yee-haw keeps several Claude accounts on one Mac or Windows computer. Pick an account's poster, or
-pick it in the menu bar (the system tray on Windows), and Claude Desktop restarts as that account
-while Claude Code switches with it. Every account keeps its own login, chats, settings and Desktop
-MCP list, and everything stays on your computer.
+Yee-haw keeps several Claude and ChatGPT accounts on one Mac, Windows or Linux computer. Pick an
+account's poster, or pick it in the menu bar (the system tray on Windows and Linux), and the
+desktop app restarts as that account while its command line tool switches with it: Claude Desktop
+with Claude Code, ChatGPT with Codex. Everything stays on your computer.
 
 ## Features
 
 - As many accounts as you like, each with its own name, icon and color.
-- One click on the board, or one pick in the menu bar or system tray, which always shows the active
-  account.
-- A warning before switching while Claude Code sessions are still running.
-- A terminal command for every account: `yeehaw-claude-<account>`.
+- Claude and ChatGPT side by side: each has its own accounts, and switching one never touches the
+  other.
+- One click on the board, or one pick in the menu bar or system tray.
+- A warning before switching while Claude Code or Codex sessions are still running.
+- A terminal command for every account: `yeehaw-claude-<account>` and `yeehaw-chatgpt-<account>`.
 - Launch at login: Yee-haw waits quietly in the menu bar or system tray.
 - On a Mac, an existing `claude-switch` setup is brought in on the first run, without logging in
   again.
@@ -38,11 +39,31 @@ MCP list, and everything stays on your computer.
 2. Run it. It installs for your user only and needs no administrator rights.
 3. Open Yee-haw from the Start menu and give the account you are logged in to now a name.
 
-Claude Desktop has to be installed and opened once before.
+On Windows, Claude Desktop has to be installed and opened once before its accounts can be set up.
+
+### Linux
+
+1. Download the package for your computer from the
+   [latest release](https://github.com/AtaOzeren/Yee-haw/releases/latest): `amd64` for Intel and
+   AMD processors, `arm64` or `aarch64` for ARM. It is tested on Ubuntu 24.04 and needs at least
+   Ubuntu 22.04 or Debian 12.
+2. On Ubuntu and Debian, install the `.deb`:
+
+   ```bash
+   sudo apt install ./Yee-haw_*.deb
+   ```
+
+   Elsewhere, make the `.AppImage` executable and open it.
+3. Open Yee-haw from the applications menu and give the account you are logged in to now a name.
+
+The logins of the other accounts are kept in GNOME Keyring or KWallet, so one of them has to be
+installed and unlocked. On GNOME outside Ubuntu, the tray icon needs the
+[AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/); without
+it, open Yee-haw again to bring its window back.
 
 ### First launch
 
-Yee-haw is not signed yet, so both systems ask once before it opens.
+Yee-haw is not signed yet, so macOS and Windows ask once before it opens.
 
 **macOS**
 
@@ -62,11 +83,30 @@ Yee-haw cannot be installed yet.
 
 ## Use
 
+- **Claude or ChatGPT**: a tab at the top for each one you have accounts of. The first time,
+  Yee-haw asks for a name for the account that is logged in now.
 - **Switch**: click an account's poster and then **Ride**, or pick the account in the menu bar
   or system tray menu, which switches straight away.
-- **Add an account**: click **New rider** at the bottom of the window, name it, switch to it and
-  log in to Claude Desktop and Claude Code as usual.
+- **Add an account**: click **New rider** at the bottom of the window, choose Claude or ChatGPT,
+  name it, switch to it and log in as usual. The first account of a service is the one that is
+  logged in now, and brings its tab.
 - **Edit or remove**: hover over a poster and open its **⋯** menu.
+
+Do not log out of an account to change to another one: logging out ends that login for good, and
+Yee-haw could only bring back a login that no longer works.
+
+### What belongs to an account
+
+| | Switches with the account | Shared by all accounts |
+| --- | --- | --- |
+| Claude Desktop | Everything: login, chats, settings, MCP list | |
+| Claude Code | The login | Settings, sessions, MCP servers and their logins |
+| ChatGPT app | The login, and with it the chats; window data and cookies | |
+| Codex | The login | `~/.codex`: settings, `AGENTS.md`, skills, MCP servers, local threads |
+
+Yee-haw switches Codex logins that are kept in `auth.json`, which is what Codex does by default. If
+`cli_auth_credentials_store` in `~/.codex/config.toml` says otherwise, it tells you so and changes
+nothing.
 
 ### Terminal
 
@@ -77,7 +117,12 @@ that folder to your `PATH` to use them:
 yeehaw-claude-work
 ```
 
-The `yeehaw` command manages the accounts and comes with the app. On a Mac, link it next to the
+```bash
+yeehaw-chatgpt-work
+```
+
+The `yeehaw` command manages the accounts and comes with the app. The `.deb` puts it on your `PATH`
+by itself, and the AppImage puts it in `~/.local/share/yee-haw/bin`. On a Mac, link it next to the
 account commands to use it:
 
 ```bash
@@ -94,39 +139,50 @@ Git Bash needs the account commands' full names, such as `yeehaw-claude-work.cmd
 
 | Command | What it does |
 | --- | --- |
-| `yeehaw list` | Show all accounts |
+| `yeehaw list` | Show all accounts of both services |
 | `yeehaw status` | Print the active account |
 | `yeehaw switch [account]` | Switch to an account, or back to the previous one |
 | `yeehaw add <name>` | Add an account |
 | `yeehaw rename <account> <new name>` | Rename an account and its command |
-| `yeehaw remove <account>` | Remove an account; its Claude Desktop data goes to the Trash or Recycle Bin |
+| `yeehaw remove <account>` | Remove an account; its desktop app data goes to the Trash or Recycle Bin |
 | `yeehaw doctor` | Check the setup and repair the account commands |
+
+These mean Claude accounts. Add `--service chatgpt` for ChatGPT accounts:
+
+```bash
+yeehaw add Work --service chatgpt
+```
 
 ## Where the accounts are kept
 
-| | macOS | Windows |
-| --- | --- | --- |
-| Accounts and their Claude Desktop data | `~/Library/Application Support/Yee-haw` | `%USERPROFILE%\.yee-haw` |
-| Claude Code logins of the other accounts | Keychain | Credential Manager |
+| | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| Accounts and their desktop app data | `~/Library/Application Support/Yee-haw` | `%USERPROFILE%\.yee-haw` | `~/.local/share/yee-haw` |
+| Command line logins of the other accounts | Keychain | Credential Manager | GNOME Keyring or KWallet |
 
 Uninstalling Yee-haw leaves both in place, so installing it again brings every account back. To
 let go of an account for good, remove it in Yee-haw first.
 
 ## Build from source
 
-You need [rustup](https://rustup.rs) and Node.js 22, and on macOS the Xcode Command Line Tools or on
-Windows the [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
-with "Desktop development with C++". The Rust version is pinned in `rust-toolchain.toml` and
-installed on first use.
+You need [rustup](https://rustup.rs) and Node.js 22, and:
 
-On macOS:
+- on macOS, the Xcode Command Line Tools;
+- on Windows, the
+  [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with
+  "Desktop development with C++";
+- on Ubuntu and Debian, the packages that `scripts/linux-packages.sh` installs.
+
+The Rust version is pinned in `rust-toolchain.toml` and installed on first use.
+
+On macOS and Linux:
 
 | Command | What it does |
 | --- | --- |
 | `make dev` | Run the app with live reload |
 | `make check` | Lint and run every test |
 | `make install` | Install the `yeehaw` command into `~/.local/bin` |
-| `make dist` | Build the universal app and its DMG |
+| `make dist` | Build the universal app and its DMG, or the `.deb` and the AppImage |
 
 On Windows, `powershell -ExecutionPolicy Bypass -File scripts\windows.ps1 <job>` does the same:
 
@@ -136,8 +192,9 @@ On Windows, `powershell -ExecutionPolicy Bypass -File scripts\windows.ps1 <job>`
 | `check` | Lint and run every test |
 | `dist` | Build the app and its installer |
 
-A pull request builds the Windows installer too, so a change made on a Mac can be tried on Windows:
-download `windows-installer` from the **Artifacts** of its CI run.
+A pull request builds the Windows installer and the Linux packages too, so a change made on a Mac
+can be tried there: download `windows-installer`, `linux-x64` or `linux-arm64` from the
+**Artifacts** of its CI run.
 
 The window can also be designed in a plain browser with sample accounts:
 `npm --prefix app run dev`, then open `http://localhost:1420/?state=ready`.
@@ -145,10 +202,11 @@ The window can also be designed in a plain browser with sample accounts:
 ## Releasing
 
 1. Set the new version in `Cargo.toml`, `app/package.json` and `app/src-tauri/tauri.conf.json`.
-2. Either push a tag with that version, such as `v0.2.0`: GitHub Actions builds the DMG and the
-   Windows installer and opens a draft release with both; review it and press **Publish**.
-3. Or publish a release on GitHub's Releases page with a new tag such as `v0.2.0`: GitHub
-   Actions adds both files to that release once they are built.
+2. Either push a tag with that version, such as `v0.3.0`: GitHub Actions builds the DMG, the
+   Windows installer and the Linux packages and opens a draft release with all of them; review it
+   and press **Publish**.
+3. Or publish a release on GitHub's Releases page with a new tag such as `v0.3.0`: GitHub
+   Actions adds the files to that release once they are built.
 
 ## About
 
@@ -158,4 +216,4 @@ Made by Ata Özeren: [ataozeren.com](https://www.ataozeren.com/) ·
 [GitHub](https://github.com/AtaOzeren) ·
 [Buy me a coffee](https://buymeacoffee.com/ataozeren)
 
-Released under the [MIT License](LICENSE).
+Yee-haw is not affiliated with Anthropic or OpenAI. Released under the [MIT License](LICENSE).

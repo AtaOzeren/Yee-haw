@@ -4,21 +4,26 @@ mod processes;
 mod recycle_bin;
 mod secrets;
 
-pub(crate) use install::Desktop;
-pub use install::{DesktopProgram, Package};
+pub use install::DesktopProgram;
 
-use super::System;
-use crate::Locations;
+use super::{DesktopApp, System, file_login::WithFileLogin};
+use crate::{Environment, Locations, Result, Service, locations::Desktop};
+use secrets::CredentialManager;
+
+/// The folders come from the registry and Windows' own variables, not from Yee-haw's environment.
+pub(crate) fn find_desktop(service: Service, _environment: &Environment) -> Result<Desktop> {
+    install::find_desktop(service)
+}
 
 pub(super) fn system(locations: &Locations) -> System {
-    let claude = processes::ClaudeProcesses::new(locations);
+    let processes = processes::ServiceProcesses::new(locations);
     System {
-        secrets: Box::new(secrets::WindowsSecrets::new(locations)),
-        desktop: Box::new(desktop_app::ClaudeDesktop::new(
-            locations.desktop_program.clone(),
-            claude.clone(),
-        )),
-        processes: Box::new(claude),
+        secrets: Box::new(WithFileLogin::new(CredentialManager, locations)),
+        desktop: locations.desktop_program.clone().map(|program| {
+            Box::new(desktop_app::WindowsApp::new(program, processes.clone()))
+                as Box<dyn DesktopApp>
+        }),
+        processes: Box::new(processes),
         recycler: Some(Box::new(recycle_bin::RecycleBin)),
     }
 }
@@ -27,7 +32,7 @@ pub(super) fn system(locations: &Locations) -> System {
 /// Desktop is a fake, and everything else happens in a temporary folder.
 #[cfg(test)]
 mod tests {
-    use super::{secrets::WindowsSecrets, *};
+    use super::*;
     use crate::{
         AccountManager, Destination, SessionPolicy, SwitchRequest,
         accounts::{Account, AccountRequest, DisplayName},
@@ -56,7 +61,7 @@ mod tests {
                 .display()
                 .to_string();
             let system = System {
-                secrets: Box::new(WindowsSecrets::new(locations)),
+                secrets: Box::new(WithFileLogin::new(CredentialManager, locations)),
                 ..FakeSystem::default().system()
             };
             let manager = AccountManager::new(locations.clone(), system);
@@ -105,9 +110,9 @@ mod tests {
 
     impl Drop for Computer {
         fn drop(&mut self) {
-            let secrets = WindowsSecrets::new(&self.test.locations);
             for account in &self.accounts {
-                let _ = secrets.delete(&self.test.locations.claude_code_login_item(account.id));
+                let _ =
+                    CredentialManager.delete(&self.test.locations.stored_login_item(account.id));
             }
         }
     }

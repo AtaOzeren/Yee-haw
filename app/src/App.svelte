@@ -7,7 +7,8 @@
     onRefreshNeeded,
     onRideTrouble,
     type Account,
-    type BoardState,
+    type AccountKey,
+    type Board,
     type ColorName,
     type IconName,
     type RideTrouble,
@@ -23,6 +24,9 @@
   import NewRiderDialog from "./lib/NewRiderDialog.svelte";
   import { drawsTitleBar } from "./lib/platform";
   import PosterBoard from "./lib/PosterBoard.svelte";
+  import { lastTab, rememberTab, tabsOf, wordsOf, type ServiceName } from "./lib/services";
+  import ServiceNotice from "./lib/ServiceNotice.svelte";
+  import ServiceTabs from "./lib/ServiceTabs.svelte";
   import SessionsQuestion from "./lib/SessionsQuestion.svelte";
   import SunsetCowboy from "./lib/SunsetCowboy.svelte";
   import Tumbleweed from "./lib/Tumbleweed.svelte";
@@ -30,28 +34,44 @@
   /** Long enough for every poster of the opening line-up to be hung up and nailed. */
   const OPENING_MS = 2400;
 
-  /** A request the backend may refuse while Claude Code sessions run; it is then retried. */
+  /** A request the backend may refuse while sessions of the service run; it is then retried. */
   interface Action {
+    service: ServiceName;
     label: string;
     request: (sessions: Sessions) => Promise<void>;
   }
 
-  let board = $state<BoardState | null>(null);
+  let board = $state<Board | null>(null);
+  /** The tab opened last; its service may have no tab any more, or not yet. */
+  let chosenTab = $state<ServiceName>(lastTab(localStorage));
   let busy = $state<string | null>(null);
   let failure = $state<string | null>(null);
   let refused = $state<(Action & { count: number }) | null>(null);
   /** The account being edited, and the name and look chosen so far. */
-  let editing = $state<{ account: Account; name: string; icon: IconName; color: ColorName } | null>(
-    null,
-  );
+  let editing = $state<{
+    service: ServiceName;
+    account: Account;
+    name: string;
+    icon: IconName;
+    color: ColorName;
+  } | null>(null);
   let showingAbout = $state(false);
-  let addingRider = $state(false);
+  /** The service a new account is being named for. */
+  let addingRider = $state<ServiceName | null>(null);
   /** The account picked on the board, waiting for "Ride". */
-  let confirmingSwitch = $state<Account | null>(null);
+  let confirmingSwitch = $state<{ service: ServiceName; account: Account } | null>(null);
   let confirmingQuit = $state(false);
-  let stampedCommand = $state<string | null>(null);
+  /** The account just switched to. */
+  let stamped = $state<AccountKey | null>(null);
   /** The posters are hung up one after another once, when the app starts. */
   let opening = $state(true);
+
+  const tabs = $derived(tabsOf(board));
+  /** The open tab: everything on the board is about this service. */
+  const service = $derived(tabs.includes(chosenTab) ? chosenTab : (tabs[0] ?? chosenTab));
+  const tab = $derived(board?.[service]);
+  /** New riders join once the first account is set up; before that, the board asks for it. */
+  const takesRiders = $derived(tabs.some((each) => board?.[each].kind === "ready"));
 
   async function refresh(): Promise<void> {
     // A running request refreshes when it ends.
@@ -72,7 +92,7 @@
       await action.request(sessions);
     } catch (error) {
       const problem = asCommandError(error);
-      if (problem.kind === "claudeCodeRunning") {
+      if (problem.kind === "sessionsRunning") {
         refused = { ...action, count: problem.count };
       } else {
         failure = problem.message;
@@ -83,37 +103,54 @@
     }
   }
 
+  function openTab(chosen: ServiceName): void {
+    chosenTab = chosen;
+    showingAbout = false;
+    rememberTab(localStorage, chosen);
+  }
+
   /** The new rider dialog opens over the board, so the About page makes way for it. */
   function addRiderFromAnywhere(): void {
     showingAbout = false;
-    addingRider = true;
+    addingRider = service;
   }
 
-  function addRider(name: string): void {
-    addingRider = false;
-    void perform({ label: "Posting a new bounty…", request: () => api.addAccount(name) });
+  function addRider(owner: ServiceName, name: string): void {
+    addingRider = null;
+    const isFirst = board?.[owner].kind === "fresh";
+    void perform({
+      service: owner,
+      label: "Posting a new bounty…",
+      request: async () => {
+        await (isFirst ? api.initAccount(owner, name) : api.addAccount(owner, name));
+        openTab(owner);
+      },
+    });
   }
 
-  function switchTo(account: Account): void {
+  function switchTo(owner: ServiceName, account: Account): void {
     confirmingSwitch = null;
-    void perform(switching(account));
+    void perform(switching(owner, account));
   }
 
-  function switching(account: Account): Action {
+  function switching(owner: ServiceName, account: Account): Action {
+    const key = { service: owner, command: account.command };
     return {
+      service: owner,
       label: `Saddling up as ${account.name}…`,
       request: async (sessions) => {
-        const result = await api.switchAccount(account.command, sessions);
-        stampedCommand = account.command;
+        const result = await api.switchAccount(key, sessions);
+        stamped = key;
         if (result.relaunchError) {
-          failure = notRelaunched(result.account, result.relaunchError);
+          failure = notRelaunched(owner, result.account, result.relaunchError);
         }
       },
     };
   }
 
-  function notRelaunched(account: string, error: string): string {
-    return `Ridin' as ${account}, but Claude Desktop did not start (${error}). Open it yourself.`;
+  function notRelaunched(owner: ServiceName, account: string, error: string): string {
+    const app = wordsOf(owner).desktopApp;
+    return `Ridin' as ${account}, but ${app} did not start (${error}). Open it yourself.`;
   }
 
   /** A switch picked in the menu bar menu needs an answer or went wrong: show it here. */
@@ -123,31 +160,37 @@
         failure = trouble.message;
         return;
       case "relaunchFailed":
-        failure = notRelaunched(trouble.account, trouble.error);
+        openTab(trouble.service);
+        failure = notRelaunched(trouble.service, trouble.account, trouble.error);
         return;
-      case "claudeCodeRunning": {
+      case "sessionsRunning": {
+        openTab(trouble.service);
         await refresh();
-        if (board?.kind !== "ready") return;
-        const account = board.accounts.find((candidate) => candidate.command === trouble.command);
-        if (account) refused = { ...switching(account), count: trouble.count };
+        const state = board?.[trouble.service];
+        if (state?.kind !== "ready") return;
+        const account = state.accounts.find((candidate) => candidate.command === trouble.command);
+        if (account) refused = { ...switching(trouble.service, account), count: trouble.count };
       }
     }
   }
 
   function startEditing(account: Account): void {
-    editing = { account, name: account.name, icon: account.icon, color: account.color };
+    const { name, icon, color } = account;
+    editing = { service, account, name, icon, color };
   }
 
   function saveEdit(): void {
     if (!editing) return;
-    const { account, icon, color } = editing;
+    const { service: owner, account, icon, color } = editing;
     const name = editing.name.trim();
     editing = null;
     const unchanged = name === account.name && icon === account.icon && color === account.color;
     if (unchanged) return;
     void perform({
+      service: owner,
       label: "Repainting the poster…",
-      request: () => api.editAccount({ command: account.command, name, icon, color }),
+      request: () =>
+        api.editAccount({ service: owner, command: account.command, name, icon, color }),
     });
   }
 
@@ -157,13 +200,13 @@
     if (editing) editing = null;
     else if (confirmingSwitch) confirmingSwitch = null;
     else if (confirmingQuit) confirmingQuit = false;
-    else if (addingRider) addingRider = false;
+    else if (addingRider) addingRider = null;
     else if (showingAbout) showingAbout = false;
     else if (refused) refused = null;
   }
 
   function onShownOrChanged(): void {
-    stampedCommand = null;
+    stamped = null;
     void refresh();
   }
 
@@ -199,44 +242,58 @@
         />
       </div>
     {:else}
-      <div class="view" in:boardIn out:boardOut>
+      <div class="view board-page" in:boardIn out:boardOut>
         <div class="corner"><SunsetCowboy /></div>
-        <section class="board">
-          {#if board === null}
-            <p class="loading typewriter">Riding in…</p>
-          {:else if board.kind === "fresh"}
-            <FreshSetup
-              claudeCodeEmail={board.claudeCodeEmail}
-              disabled={busy !== null}
-              onsubmit={(name) =>
-                perform({ label: "Setting up camp…", request: () => api.initAccount(name) })}
-            />
-          {:else if board.kind === "legacyFound"}
-            <ImportSetup
-              setup={board}
-              disabled={busy !== null}
-              onsubmit={(answers) =>
-                perform({
-                  label: "Rounding up your riders…",
-                  request: (sessions) => api.importSetup({ ...answers, sessions }),
-                })}
-            />
-          {:else}
-            <PosterBoard
-              accounts={board.accounts}
-              disabled={busy !== null}
-              {stampedCommand}
-              entering={opening}
-              onswitch={(account) => (confirmingSwitch = account)}
-              onedit={startEditing}
-              onremove={(account) =>
-                perform({
-                  label: "Running 'em out of town…",
-                  request: () => api.removeAccount(account.command),
-                })}
-            />
-          {/if}
-        </section>
+        <ServiceTabs {board} {tabs} selected={service} onselect={openTab} />
+        <div class="board" id="board" role="tabpanel" aria-labelledby="tab-{service}">
+          <!-- What is open or typed on one tab is not meant for the other. -->
+          {#key service}
+            {#if tab === undefined}
+              <p class="loading typewriter">Riding in…</p>
+            {:else if tab.kind === "absent" || tab.kind === "unreadable"}
+              <ServiceNotice {service} trouble={tab.kind === "unreadable" ? tab.message : null} />
+            {:else if tab.kind === "fresh"}
+              <FreshSetup
+                {service}
+                signedInAs={tab.signedInAs}
+                disabled={busy !== null}
+                onsubmit={(name) =>
+                  perform({
+                    service,
+                    label: "Setting up camp…",
+                    request: () => api.initAccount(service, name),
+                  })}
+              />
+            {:else if tab.kind === "legacyFound"}
+              <ImportSetup
+                setup={tab}
+                disabled={busy !== null}
+                onsubmit={(answers) =>
+                  perform({
+                    service,
+                    label: "Rounding up your riders…",
+                    request: (sessions) => api.importSetup({ ...answers, sessions }),
+                  })}
+              />
+            {:else}
+              <PosterBoard
+                {service}
+                accounts={tab.accounts}
+                disabled={busy !== null}
+                stampedCommand={stamped?.service === service ? stamped.command : null}
+                entering={opening}
+                onswitch={(account) => (confirmingSwitch = { service, account })}
+                onedit={startEditing}
+                onremove={(account) =>
+                  perform({
+                    service,
+                    label: "Running 'em out of town…",
+                    request: () => api.removeAccount({ service, command: account.command }),
+                  })}
+              />
+            {/if}
+          {/key}
+        </div>
       </div>
     {/if}
   </div>
@@ -246,7 +303,7 @@
   {/if}
 
   <Footer
-    onnewrider={board?.kind === "ready" ? addRiderFromAnywhere : null}
+    onnewrider={takesRiders ? addRiderFromAnywhere : null}
     disabled={busy !== null}
     aboutShown={showingAbout}
     onabout={() => (showingAbout = true)}
@@ -256,6 +313,7 @@
   {#if refused}
     {@const retry = refused}
     <SessionsQuestion
+      service={retry.service}
       count={retry.count}
       onconfirm={() => perform(retry, "allow")}
       oncancel={() => (refused = null)}
@@ -275,18 +333,22 @@
     <ConfirmQuit onconfirm={() => api.quit()} oncancel={() => (confirmingQuit = false)} />
   {/if}
   {#if confirmingSwitch}
-    {@const account = confirmingSwitch}
+    {@const picked = confirmingSwitch}
     <ConfirmSwitch
-      {account}
-      onconfirm={() => switchTo(account)}
+      service={picked.service}
+      account={picked.account}
+      onconfirm={() => switchTo(picked.service, picked.account)}
       oncancel={() => (confirmingSwitch = null)}
     />
   {/if}
-  {#if addingRider}
+  {#if addingRider && board}
+    {@const owner = addingRider}
     <NewRiderDialog
+      {board}
+      bind:service={addingRider}
       disabled={busy !== null}
-      onadd={addRider}
-      oncancel={() => (addingRider = false)}
+      onadd={(name) => addRider(owner, name)}
+      oncancel={() => (addingRider = null)}
     />
   {/if}
 </main>
@@ -362,6 +424,11 @@
     inset: 0;
   }
 
+  .board-page {
+    display: flex;
+    flex-direction: column;
+  }
+
   .corner {
     position: absolute;
     right: 0;
@@ -369,8 +436,10 @@
   }
 
   .board {
-    position: absolute;
-    inset: 0;
+    /* Above the sunset, which is out of the flow. */
+    position: relative;
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
     padding: 22px 24px 26px;
   }

@@ -5,7 +5,8 @@
 
 pub mod accounts;
 mod binding;
-pub mod claude_code;
+mod claude_code;
+mod codex;
 pub mod commands;
 mod desktop;
 mod error;
@@ -14,17 +15,20 @@ mod hex;
 pub mod legacy;
 mod locations;
 mod lock;
+mod long_secret;
 mod manager;
 pub mod platform;
+mod service;
 mod switcher;
 mod target;
 #[cfg(test)]
 mod test_support;
 
 pub use error::{Error, Result};
-pub use locations::{Environment, Locations, REGISTRY_FILE};
+pub use locations::{Environment, Locations};
 pub use manager::{
-    AccountChange, AccountEdit, AccountManager, AccountSummary, Destination, DoctorReport,
-    ImportReport, OwnerQuestion, RemovedAccount, RemovedData, SessionPolicy, SetupQuestions,
-    SetupState, SwitchOutcome, SwitchRequest,
+    AccountChange, AccountEdit, AccountManager, AccountSummary, DesktopStart, Destination,
+    DoctorReport, ImportReport, OwnerQuestion, RemovedAccount, RemovedData, SessionPolicy,
+    SetupQuestions, SetupState, SwitchOutcome, SwitchRequest,
 };
+pub use service::Service;

@@ -1,8 +1,8 @@
 <script lang="ts">
-  import type { BoardState, ImportAnswers } from "./api";
+  import type { ImportAnswers, ServiceState } from "./api";
   import { focusOnMount } from "./focus";
 
-  type LegacySetup = Extract<BoardState, { kind: "legacyFound" }>;
+  type LegacySetup = Extract<ServiceState, { kind: "legacyFound" }>;
 
   interface Props {
     setup: LegacySetup;
@@ -18,7 +18,7 @@
   const active = $derived(setup.active ?? activeName.trim());
   const names = $derived(active ? [active, ...setup.stored] : setup.stored);
   // With a single account the Claude Code login can only be that account's.
-  const asksOwner = $derived(setup.claudeCodeEmail !== null && names.length > 1);
+  const asksOwner = $derived(setup.signedInAs !== null && names.length > 1);
   const chosenOwner = $derived(owner || active);
 
   function submit(event: SubmitEvent): void {
@@ -50,7 +50,7 @@
 
   {#if asksOwner}
     <fieldset>
-      <legend>Claude Code is logged in as <span class="typewriter">{setup.claudeCodeEmail}</span>. Whose login is it?</legend>
+      <legend>Claude Code is logged in as <span class="typewriter">{setup.signedInAs}</span>. Whose login is it?</legend>
       {#each names as name (name)}
         <label class="choice">
           <input

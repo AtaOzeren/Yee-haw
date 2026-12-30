@@ -15,7 +15,7 @@
 <Dialog labelledby="quit-title" role="alertdialog" width={250}>
   <span class="hat" aria-hidden="true"><AvatarIcon icon="hat" size={34} /></span>
   <h2 id="quit-title" class="display">Leaving town?</h2>
-  <p>Yee-haw leaves the {trayName}. Your current account stays in the saddle.</p>
+  <p>Yee-haw leaves the {trayName}. Your current accounts stay in the saddle.</p>
   <div class="row">
     <!-- Staying is the safe answer, so Return keeps Yee-haw running. -->
     <button class="stamp-button quiet" onclick={oncancel} use:focusOnMount>Stay</button>

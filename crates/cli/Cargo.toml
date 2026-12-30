@@ -1,6 +1,6 @@
 [package]
 name = "yeehaw-cli"
-description = "Switch Claude Desktop and Claude Code between accounts"
+description = "Switch Claude Desktop, Claude Code, ChatGPT and Codex between accounts"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -18,7 +18,7 @@ clap.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["Data_Xml_Dom", "UI_Notifications"] }
 
-[target.'cfg(windows)'.dev-dependencies]
+[dev-dependencies]
 tempfile.workspace = true
 
 [lints]

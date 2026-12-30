@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["deb", "appimage"],
+    "publisher": "Ata Özeren",
+    "linux": {
+      "deb": {
+        "depends": ["libglib2.0-bin"],
+        "recommends": ["gnome-keyring | plasma-workspace", "libnotify-bin"]
+      }
+    }
+  }
+}

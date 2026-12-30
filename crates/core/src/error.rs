@@ -1,3 +1,4 @@
+use crate::Service;
 use std::{io, path::Path};
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -21,7 +22,7 @@ pub enum Error {
     InvalidCommand { name: String, reason: &'static str },
     #[error("'{0}' is already the name or command of another account")]
     DuplicateName(String),
-    #[error("yeehaw-claude-{0} would clash with another account's name or command")]
+    #[error("the command name '{0}' would clash with another account's name or command")]
     DuplicateCommand(String),
     #[error("no account matches '{0}'")]
     UnknownAccount(String),
@@ -30,10 +31,13 @@ pub enum Error {
     #[error("there is no previous account to go back to")]
     NoPreviousAccount,
 
-    #[error("no accounts yet; run `yeehaw init <name>` to name the account that is logged in now")]
-    NotInitialized,
-    #[error("Yee-haw is already set up")]
-    AlreadyInitialized,
+    #[error(
+        "no {0} accounts yet; run `yeehaw init <name>{option}` to name the account that is logged in now",
+        option = .0.cli_option()
+    )]
+    NotInitialized(Service),
+    #[error("Yee-haw is already set up for {0}")]
+    AlreadyInitialized(Service),
     #[error("a claude-switch setup was found; run `yeehaw import` to bring it in")]
     LegacySetupFound,
     #[error("no claude-switch setup was found")]
@@ -41,16 +45,17 @@ pub enum Error {
 
     #[error("another Yee-haw switch is in progress")]
     Busy,
-    #[error("Claude Desktop was not found; install it, open it once and try again")]
-    DesktopNotInstalled,
-    #[error("Claude Desktop has no data yet; open it once and try again")]
-    DesktopNeverOpened,
-    #[error("{0} Claude Code session(s) are running")]
-    ClaudeCodeRunning(usize),
+    #[error("{app} was not found; install it, open it once and try again", app = .0.desktop_app())]
+    DesktopNotInstalled(Service),
+    #[error("{app} has no data yet; open it once and try again", app = .0.desktop_app())]
+    DesktopNeverOpened(Service),
+    #[error("{count} {cli} session(s) are running", cli = .service.cli())]
+    SessionsRunning { service: Service, count: usize },
     #[error(
-        "Claude Desktop did not quit within {0} seconds (a dialog may be open); quit it and try again"
+        "{app} did not quit within {seconds} seconds (a dialog may be open); quit it and try again",
+        app = .service.desktop_app()
     )]
-    QuitTimeout(u64),
+    QuitTimeout { service: Service, seconds: u64 },
     #[error("{0}")]
     Inconsistent(String),
 
@@ -58,9 +63,6 @@ pub enum Error {
     RolledBack { cause: Box<Error> },
     #[error("switching failed ({cause}) and restoring the previous account also failed ({undo})")]
     RollbackFailed { cause: Box<Error>, undo: Box<Error> },
-
-    #[error("this platform is not supported yet")]
-    UnsupportedPlatform,
 }
 
 impl Error {

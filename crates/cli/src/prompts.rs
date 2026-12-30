@@ -7,20 +7,24 @@ use yeehaw_core::{
     AccountManager, Error, OwnerQuestion, SessionPolicy, SetupQuestions, accounts::AccountId,
 };
 
-/// Running Claude Code sessions keep the old login in memory and may write it back.
+/// Running sessions of the command line tool keep the old login in memory and may write it back.
 pub fn session_policy(manager: &AccountManager) -> Result<SessionPolicy> {
-    let sessions = manager.running_claude_code_sessions()?;
+    let sessions = manager.running_sessions()?;
     if sessions.is_empty() {
         return Ok(SessionPolicy::Refuse);
     }
     let question = format!(
-        "{} Claude Code session(s) are running. They keep the old login and may save it again when it refreshes. Switch anyway?",
-        sessions.len()
+        "{} {} session(s) are running. They keep the old login and may save it again when it refreshes. Switch anyway?",
+        sessions.len(),
+        manager.service().cli()
     );
     if confirm(&question)? {
         Ok(SessionPolicy::Allow)
     } else {
-        bail!("nothing was switched; close the Claude Code sessions or pass --yes")
+        bail!(
+            "nothing was switched; close the {} sessions or pass --yes",
+            manager.service().cli()
+        )
     }
 }
 

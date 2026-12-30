@@ -1,26 +1,27 @@
-//! The menu bar icon: the active account's name next to a hat, and a menu (on either click)
-//! that lists every account, opens the window and quits. On Windows it is in the system tray,
-//! which shows no text next to icons: there the name is in the tooltip and ticked in the menu.
+//! The menu bar icon: a hat, and a menu (on either click) that lists the accounts of each service
+//! under a heading, opens the window and quits. On Windows and Linux it is in the system tray.
 
-use crate::{commands, engine::Engine, main_window};
+use crate::{
+    commands::{self, Ride},
+    engine::Engine,
+    main_window,
+};
 use tauri::{
     AppHandle, Manager, Wry,
     image::Image,
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
 };
-use yeehaw_core::{AccountSummary, Error};
+use yeehaw_core::{AccountSummary, Service};
 
 const TRAY_ID: &str = "main";
 const MENU_OPEN: &str = "open";
 const MENU_QUIT: &str = "quit";
-/// Account items carry the account's command name after this prefix.
-const ACCOUNT_ITEM_PREFIX: &str = "account:";
-/// The menu bar shows at most this many characters of the active account's name, so a long
-/// name does not push other menu bar items aside. The menu and the tooltip show all of it.
-const MENU_BAR_NAME_MAX_CHARS: usize = 6;
+/// Account items carry the service and the account's command name after this prefix.
+const ACCOUNT_ITEM_PREFIX: &str = "account";
+const ITEM_SEPARATOR: char = ':';
 /// The hat, as a black template image. Its canvas is exactly as wide as the brim: see-through
-/// columns beside the hat would widen the item and push the name away from the hat.
+/// columns beside the hat would only widen the item.
 #[cfg(target_os = "macos")]
 const TRAY_ICON: &[u8] = include_bytes!("../icons/tray.png");
 /// The hat on its own sunset, because the taskbar can be light or dark.
@@ -36,6 +37,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let builder = builder.icon(icon);
     builder
         .menu(&build_menu(app, &[])?)
+        .tooltip(tooltip(&[]))
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| on_menu_item(app, event.id.as_ref()))
         .build(app)?;
@@ -49,104 +51,155 @@ fn on_menu_item(app: &AppHandle, id: &str) {
         MENU_OPEN => main_window::show(app),
         MENU_QUIT => app.exit(0),
         _ => {
-            if let Some(command) = id.strip_prefix(ACCOUNT_ITEM_PREFIX) {
+            if let Some(picked) = account_in(id) {
                 // The menu ticks a clicked item by itself; rebuilding it shows the truth again.
                 refresh(app);
-                ride(app, command.to_owned());
+                ride(app, picked);
             }
         }
     }
 }
 
+fn account_item_id(service: Service, command: &str) -> String {
+    [ACCOUNT_ITEM_PREFIX, service.id(), command].join(&ITEM_SEPARATOR.to_string())
+}
+
+fn account_in(item_id: &str) -> Option<Ride> {
+    let mut fields = item_id.splitn(3, ITEM_SEPARATOR);
+    if fields.next()? != ACCOUNT_ITEM_PREFIX {
+        return None;
+    }
+    let id = fields.next()?;
+    Some(Ride {
+        service: Service::ALL
+            .into_iter()
+            .find(|service| service.id() == id)?,
+        command: fields.next()?.to_owned(),
+    })
+}
+
 /// Switches in the background; the window opens only when the switch needs an answer or went
 /// wrong.
-fn ride(app: &AppHandle, command: String) {
+fn ride(app: &AppHandle, picked: Ride) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Some(trouble) = commands::switch_from_menu_bar(app.clone(), command).await {
+        if let Some(trouble) = commands::switch_from_menu_bar(app.clone(), picked).await {
             main_window::show_ride_trouble(&app, &trouble);
         }
     });
 }
 
-/// Puts the active account's name next to the icon and rebuilds the menu, or shows a warning
-/// when accounts cannot be read.
+/// The part of the menu for one service that has been set up.
+struct Section {
+    service: Service,
+    /// `None` when the accounts cannot be read; the window says why.
+    accounts: Option<Vec<Rider>>,
+}
+
+struct Rider {
+    name: String,
+    command: String,
+    active: bool,
+}
+
+impl From<AccountSummary> for Rider {
+    fn from(summary: AccountSummary) -> Self {
+        Self {
+            name: summary.account.name.to_string(),
+            command: summary.account.command.to_string(),
+            active: summary.active,
+        }
+    }
+}
+
+impl Section {
+    /// Nothing for a service without accounts, whatever the reason.
+    fn of(service: Service, engine: &Engine) -> Option<Self> {
+        let summaries = engine
+            .manager(service)
+            .and_then(|manager| manager.summaries());
+        let accounts = match summaries {
+            Ok(summaries) => Some(summaries.into_iter().map(Rider::from).collect()),
+            Err(_) if !engine.has_accounts(service) => return None,
+            Err(error) => {
+                eprintln!("Yee-haw: reading the {service} accounts failed: {error}");
+                None
+            }
+        };
+        Some(Self { service, accounts })
+    }
+
+    fn heading(&self) -> &'static str {
+        match self.service {
+            Service::Claude => "Claude",
+            Service::ChatGpt => "ChatGPT · Codex",
+        }
+    }
+}
+
+/// Rebuilds the menu, with the accounts in use ticked, and the tooltip.
 pub fn refresh(app: &AppHandle) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
-    let summaries = app
-        .state::<Engine>()
-        .manager()
-        .and_then(|manager| manager.summaries());
-    let (title, tooltip, accounts) = match summaries {
-        Ok(accounts) => {
-            let active = accounts
-                .iter()
-                .find(|summary| summary.active)
-                .map(|summary| summary.account.name.as_str());
-            let tooltip = format!("Yee-haw: {}", active.unwrap_or("no account"));
-            (active.map(menu_bar_title), tooltip, accounts)
-        }
-        Err(Error::NotInitialized) => (None, "Yee-haw: not set up yet".to_owned(), Vec::new()),
-        Err(error) => (
-            Some("!".to_owned()),
-            format!("Yee-haw: {error}"),
-            Vec::new(),
-        ),
-    };
-    let updated = build_menu(app, &accounts).and_then(|menu| {
+    let engine = app.state::<Engine>();
+    let sections: Vec<Section> = Service::ALL
+        .into_iter()
+        .filter_map(|service| Section::of(service, &engine))
+        .collect();
+    let updated = build_menu(app, &sections).and_then(|menu| {
         tray.set_menu(Some(menu))?;
-        tray.set_title(title)?;
-        tray.set_tooltip(Some(tooltip))
+        tray.set_tooltip(Some(tooltip(&sections)))
     });
     if let Err(error) = updated {
         eprintln!("Yee-haw: updating the menu bar failed: {error}");
     }
 }
 
-/// An account name as the menu bar shows it: cut after a few characters, with "…" in place of
-/// the rest.
-fn menu_bar_title(name: &str) -> String {
-    if name.chars().count() <= MENU_BAR_NAME_MAX_CHARS {
-        return name.to_owned();
+/// Who is in use, for a glance without opening the menu.
+fn tooltip(sections: &[Section]) -> String {
+    if sections.is_empty() {
+        return "Yee-haw: not set up yet".to_owned();
     }
-    let kept: String = name.chars().take(MENU_BAR_NAME_MAX_CHARS).collect();
-    format!("{}…", kept.trim_end())
+    let in_use = sections.iter().map(|section| {
+        let name = match &section.accounts {
+            Some(accounts) => accounts
+                .iter()
+                .find(|account| account.active)
+                .map_or("no account", |account| account.name.as_str()),
+            None => "cannot be read",
+        };
+        format!("{}: {name}", section.service)
+    });
+    format!("Yee-haw\n{}", in_use.collect::<Vec<_>>().join("\n"))
 }
 
-fn build_menu(app: &AppHandle, accounts: &[AccountSummary]) -> tauri::Result<Menu<Wry>> {
+fn build_menu(app: &AppHandle, sections: &[Section]) -> tauri::Result<Menu<Wry>> {
     let menu = Menu::new(app)?;
-    for summary in accounts {
-        let id = format!("{ACCOUNT_ITEM_PREFIX}{}", summary.account.command);
-        let item = CheckMenuItem::with_id(
-            app,
-            id,
-            summary.account.name.as_str(),
-            true,
-            summary.active,
-            None::<&str>,
-        )?;
-        menu.append(&item)?;
-    }
-    if !accounts.is_empty() {
+    let label = |text: &str| MenuItem::new(app, text, false, None::<&str>);
+    let action = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
+    for section in sections {
+        menu.append(&label(section.heading())?)?;
+        match &section.accounts {
+            Some(accounts) => {
+                for account in accounts {
+                    menu.append(&CheckMenuItem::with_id(
+                        app,
+                        account_item_id(section.service, &account.command),
+                        &account.name,
+                        true,
+                        account.active,
+                        None::<&str>,
+                    )?)?;
+                }
+            }
+            None => menu.append(&label("Accounts cannot be read")?)?,
+        }
         menu.append(&PredefinedMenuItem::separator(app)?)?;
     }
-    menu.append(&MenuItem::with_id(
-        app,
-        MENU_OPEN,
-        "Open Yee-haw",
-        true,
-        None::<&str>,
-    )?)?;
+    menu.append(&action(MENU_OPEN, "Open Yee-haw")?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(
-        app,
-        MENU_QUIT,
-        "Quit Yee-haw",
-        true,
-        None::<&str>,
-    )?)?;
+    menu.append(&action(MENU_QUIT, "Quit Yee-haw")?)?;
     Ok(menu)
 }
 
@@ -154,26 +207,53 @@ fn build_menu(app: &AppHandle, accounts: &[AccountSummary]) -> tauri::Result<Men
 mod tests {
     use super::*;
 
-    #[test]
-    fn short_names_are_shown_whole() {
-        assert_eq!(menu_bar_title("Ata"), "Ata");
-        assert_eq!(menu_bar_title("Zeynep"), "Zeynep");
+    fn section(service: Service, names: &[&str]) -> Section {
+        let rider = |(position, name): (usize, &&str)| Rider {
+            name: (*name).to_owned(),
+            command: name.to_lowercase(),
+            active: position == 0,
+        };
+        Section {
+            service,
+            accounts: Some(names.iter().enumerate().map(rider).collect()),
+        }
     }
 
     #[test]
-    fn long_names_are_cut_after_six_characters() {
-        assert_eq!(menu_bar_title("deputy.morgan"), "deputy…");
-        assert_eq!(menu_bar_title("Zeyneps"), "Zeynep…");
+    fn an_account_item_says_which_service_it_is_for() {
+        for service in Service::ALL {
+            let id = account_item_id(service, "side-project");
+            assert_eq!(
+                account_in(&id),
+                Some(Ride {
+                    service,
+                    command: "side-project".to_owned()
+                })
+            );
+        }
+        for other in [MENU_OPEN, MENU_QUIT, "account:nobody:ata", "account:claude"] {
+            assert_eq!(account_in(other), None, "{other}");
+        }
     }
 
     #[test]
-    fn cuts_count_characters_not_bytes() {
-        assert_eq!(menu_bar_title("Işıkçığım"), "Işıkçı…");
+    fn the_tooltip_names_the_account_in_use_of_each_service() {
+        let sections = [
+            section(Service::Claude, &["Ata", "Ahmet"]),
+            section(Service::ChatGpt, &["Work"]),
+        ];
+        assert_eq!(tooltip(&sections), "Yee-haw\nClaude: Ata\nChatGPT: Work");
+        assert_eq!(tooltip(&sections[1..]), "Yee-haw\nChatGPT: Work");
+        assert_eq!(tooltip(&[]), "Yee-haw: not set up yet");
     }
 
     #[test]
-    fn a_cut_drops_the_space_before_the_ellipsis() {
-        assert_eq!(menu_bar_title("Ahmet Yılmaz"), "Ahmet…");
+    fn the_tooltip_says_when_accounts_cannot_be_read() {
+        let unreadable = Section {
+            service: Service::Claude,
+            accounts: None,
+        };
+        assert_eq!(tooltip(&[unreadable]), "Yee-haw\nClaude: cannot be read");
     }
 
     #[cfg(not(target_os = "macos"))]

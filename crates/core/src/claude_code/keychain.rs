@@ -1,34 +1,19 @@
 //! How Claude Code names its Keychain item. Must match Claude Code exactly, or Yee-haw would
 //! switch an item Claude Code never reads.
 
+use super::keychain_account;
 use crate::{Environment, hex, platform::SecretItem};
 use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
 
 const SERVICE: &str = "Claude Code-credentials";
-const FALLBACK_ACCOUNT: &str = "claude-code-user";
 const CONFIG_DIR_HASH_LENGTH: usize = 8;
 
-pub fn credentials_item(environment: &Environment) -> SecretItem {
+pub(super) fn credentials_item(environment: &Environment) -> SecretItem {
     SecretItem {
         service: format!("{SERVICE}{}", config_dir_suffix(environment)),
         account: keychain_account(environment),
     }
-}
-
-/// `$USER`, or a fixed name when `$USER` has characters Claude Code does not accept.
-pub fn keychain_account(environment: &Environment) -> String {
-    let accepted = |user: &&String| {
-        !user.is_empty()
-            && user
-                .chars()
-                .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character))
-    };
-    environment
-        .user
-        .as_ref()
-        .filter(accepted)
-        .map_or_else(|| FALLBACK_ACCOUNT.to_owned(), Clone::clone)
 }
 
 /// A custom config folder gets its own item: `-` and the first 8 hex digits of the SHA-256 of
@@ -56,8 +41,7 @@ mod tests {
         Environment {
             home: PathBuf::from("/Users/test"),
             user: Some("rider".to_owned()),
-            claude_config_dir: None,
-            secure_storage_config_dir: None,
+            ..Environment::default()
         }
     }
 
@@ -117,16 +101,5 @@ mod tests {
             credentials_item(&environment).service,
             "Claude Code-credentials-03abf0ee"
         );
-    }
-
-    #[test]
-    fn unusual_user_names_fall_back() {
-        for user in [None, Some(String::new()), Some("rider çöl".to_owned())] {
-            let environment = Environment {
-                user,
-                ..environment()
-            };
-            assert_eq!(keychain_account(&environment), FALLBACK_ACCOUNT);
-        }
     }
 }

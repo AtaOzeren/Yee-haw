@@ -96,7 +96,7 @@ impl Scenario {
     }
 
     fn stored_login(&self, account: &Account) -> Option<String> {
-        let item = self.locations().claude_code_login_item(account.id);
+        let item = self.locations().stored_login_item(account.id);
         let text = self.fake.secrets.get(&item)?;
         let login: Value = serde_json::from_str(&text).unwrap();
         login["accessToken"].as_str().map(str::to_owned)
@@ -223,7 +223,7 @@ mod setup {
         scenario.init("ata");
         assert!(matches!(
             scenario.manager.init(request("ahmet")),
-            Err(Error::AlreadyInitialized)
+            Err(Error::AlreadyInitialized(Service::Claude))
         ));
     }
 
@@ -246,7 +246,7 @@ mod setup {
         let scenario = Scenario::new();
         assert!(matches!(
             scenario.manager.summaries(),
-            Err(Error::NotInitialized)
+            Err(Error::NotInitialized(Service::Claude))
         ));
     }
 }
@@ -363,7 +363,7 @@ mod switching {
 
         assert!(matches!(
             scenario.switch_to("ahmet"),
-            Err(Error::ClaudeCodeRunning(2))
+            Err(Error::SessionsRunning { count: 2, .. })
         ));
         assert_eq!(scenario.fake.desktop.calls(), Vec::<&str>::new());
 
@@ -381,7 +381,7 @@ mod switching {
         let scenario = ata_with_ahmet_added();
         assert!(matches!(
             scenario.switch_to("ATA").unwrap(),
-            SwitchOutcome::AlreadyActive(_)
+            SwitchOutcome::AlreadyActive { .. }
         ));
         assert_eq!(scenario.fake.desktop.calls(), ["launch"]);
     }
@@ -445,7 +445,7 @@ mod switching {
         assert!(matches!(
             outcome,
             SwitchOutcome::Switched {
-                relaunch_error: Some(_),
+                desktop: DesktopStart::Failed(_),
                 ..
             }
         ));
@@ -499,14 +499,11 @@ mod switching {
 
         let ata = &summaries[0];
         assert!(!ata.active);
-        assert_eq!(ata.claude_code_email.as_deref(), Some("ata@example.com"));
+        assert_eq!(ata.signed_in_as.as_deref(), Some("ata@example.com"));
         assert!(ata.has_desktop_data);
         let ahmet = &summaries[1];
         assert!(ahmet.active);
-        assert_eq!(
-            ahmet.claude_code_email.as_deref(),
-            Some("ahmet@example.com")
-        );
+        assert_eq!(ahmet.signed_in_as.as_deref(), Some("ahmet@example.com"));
     }
 }
 
@@ -762,7 +759,7 @@ mod import {
 
         assert!(matches!(
             scenario.manager.import(&refusing),
-            Err(Error::ClaudeCodeRunning(1))
+            Err(Error::SessionsRunning { count: 1, .. })
         ));
         assert!(
             scenario
@@ -868,7 +865,7 @@ mod import {
         scenario.manager.import(&Answers::default()).unwrap();
         assert!(matches!(
             scenario.manager.import(&Answers::default()),
-            Err(Error::AlreadyInitialized)
+            Err(Error::AlreadyInitialized(Service::Claude))
         ));
     }
 }

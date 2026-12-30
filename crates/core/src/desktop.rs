@@ -1,16 +1,17 @@
 use crate::{
-    Error, Locations, Result,
+    Error, Locations, Result, Service,
     accounts::Account,
     fs_util,
     target::{Stash, SwitchPlan, SwitchTarget},
 };
 use std::fs;
 
-/// MCP servers the user set up; each account keeps its own list, and a new account starts with a
-/// copy of the list of the account it was switched from.
+/// MCP servers the user set up in Claude Desktop; each account keeps its own list, and a new
+/// account starts with a copy of the list of the account it was switched from. ChatGPT reads its
+/// list from Codex's settings, which all accounts share.
 const MCP_CONFIG_FILE: &str = "claude_desktop_config.json";
 
-/// Switches Claude Desktop by renaming its data folder. A rename inside one volume is instant
+/// Switches a desktop app by renaming its data folder. A rename inside one volume is instant
 /// no matter how large the folder is; nothing is ever copied or deleted.
 pub(crate) struct DesktopTarget<'a> {
     locations: &'a Locations,
@@ -25,14 +26,14 @@ impl<'a> DesktopTarget<'a> {
         let stash = self.locations.desktop_stash(plan.to.id);
         fs_util::create_private_dir(&stash)?;
         let previous = self.locations.desktop_stash(plan.from.id);
-        // Claude's package has rights of its own on its folder, which a new folder lacks.
+        // An app package has rights of its own on its folder, which a new folder lacks.
         #[cfg(windows)]
         if previous.is_dir() {
             yeehaw_win32::copy_permissions(&previous, &stash)
                 .map_err(Error::io_at("setting the permissions of", &stash))?;
         }
         let source = previous.join(MCP_CONFIG_FILE);
-        if source.is_file() {
+        if self.locations.service == Service::Claude && source.is_file() {
             let destination = stash.join(MCP_CONFIG_FILE);
             fs::copy(&source, &destination).map_err(Error::io_at("copying", &source))?;
         }
@@ -65,15 +66,16 @@ impl<'a> DesktopTarget<'a> {
 
 impl SwitchTarget for DesktopTarget<'_> {
     fn label(&self) -> &'static str {
-        "Claude Desktop"
+        self.locations.service.desktop_app()
     }
 
     fn check(&self, plan: &SwitchPlan) -> Result<()> {
         let stash = self.locations.desktop_stash(plan.from.id);
         if fs_util::exists(&stash) {
             return Err(Error::Inconsistent(format!(
-                "'{}' is in use, yet its Claude Desktop data is also stored in {}; check the folders before switching",
+                "'{}' is in use, yet its {} data is also stored in {}; check the folders before switching",
                 plan.from.name,
+                self.label(),
                 stash.display()
             )));
         }
@@ -91,16 +93,25 @@ impl SwitchTarget for DesktopTarget<'_> {
     }
 
     fn activate(&self, plan: &SwitchPlan) -> Result<()> {
-        let stash = self.locations.desktop_stash(plan.to.id);
-        if !fs_util::exists(&stash) {
-            self.prepare_empty_stash(plan)?;
-        }
         let data_dir = &self.locations.desktop_data_dir;
         if fs_util::exists(data_dir) {
             return Err(Error::Inconsistent(format!(
-                "{} came back while switching; Claude may have been started again",
-                data_dir.display()
+                "{} came back while switching; {} may have been started again",
+                data_dir.display(),
+                self.label()
             )));
+        }
+        let stash = self.locations.desktop_stash(plan.to.id);
+        if !fs_util::exists(&stash) {
+            if !fs_util::exists(&self.locations.desktop_stash(plan.from.id)) {
+                // Neither account has used the app; it makes its folder itself.
+                return Ok(());
+            }
+            self.prepare_empty_stash(plan)?;
+        }
+        // On Windows it goes away with the app and comes back when the app is first opened.
+        if let Some(parent) = data_dir.parent() {
+            fs_util::create_private_dir(parent)?;
         }
         fs_util::rename(&stash, data_dir)
     }

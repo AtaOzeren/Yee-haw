@@ -50,7 +50,7 @@ fn main() -> ExitCode {
         .setup(|app| {
             tray::create(app.handle())?;
             watch::start(app.handle())?;
-            #[cfg(windows)]
+            #[cfg(not(target_os = "macos"))]
             main_window::darken_title_bar(app.handle());
             if std::env::args().any(|argument| argument == BACKGROUND_FLAG) {
                 #[cfg(target_os = "macos")]
@@ -76,7 +76,7 @@ fn main() -> ExitCode {
             main_window::show(app);
         }
     });
-    // On Windows, starting Yee-haw again does that, through the single-instance plugin.
+    // Elsewhere, starting Yee-haw again does that, through the single-instance plugin.
     #[cfg(not(target_os = "macos"))]
     app.run(|_, _| {});
     ExitCode::SUCCESS

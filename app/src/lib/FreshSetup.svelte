@@ -1,14 +1,19 @@
 <script lang="ts">
   import AvatarIcon from "./AvatarIcon.svelte";
   import { focusOnMount } from "./focus";
+  import { wordsOf, type ServiceName } from "./services";
 
   interface Props {
-    claudeCodeEmail: string | null;
+    service: ServiceName;
+    /** Whom Claude Code or Codex is logged in as now. */
+    signedInAs: string | null;
     disabled: boolean;
     onsubmit: (name: string) => void;
   }
 
-  let { claudeCodeEmail, disabled, onsubmit }: Props = $props();
+  let { service, signedInAs, disabled, onsubmit }: Props = $props();
+
+  const words = $derived(wordsOf(service));
 
   let name = $state("");
 
@@ -21,9 +26,9 @@
 <form class="notice parchment" onsubmit={submit}>
   <span class="hat" aria-hidden="true"><AvatarIcon icon="hat" size={44} /></span>
   <h2 class="display">First ride</h2>
-  <p>Howdy, partner! Give the Claude account that's logged in now a name.</p>
-  {#if claudeCodeEmail}
-    <p class="typewriter note">Claude Code is logged in as {claudeCodeEmail}.</p>
+  <p>Howdy, partner! Give the {words.name} account that's logged in now a name.</p>
+  {#if signedInAs}
+    <p class="typewriter note">{words.cli} is logged in as {signedInAs}.</p>
   {/if}
   <input
     type="text"
@@ -34,7 +39,7 @@
     use:focusOnMount
   />
   <button type="submit" class="stamp-button" disabled={disabled || !name.trim()}>Saddle up</button>
-  <p class="typewriter note">More riders can join the board afterwards.</p>
+  <p class="typewriter note">More riders, for Claude or ChatGPT, can join the board afterwards.</p>
 </form>
 
 <style>

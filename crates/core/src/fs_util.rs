@@ -95,12 +95,49 @@ fn rename_patiently(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
-/// The file a link points to, or the path itself: replacing a link would cut it off its file.
-#[cfg(windows)]
+/// The path without links, as far as it exists yet: the same folder in every spelling, before and
+/// after it is created.
+pub(crate) fn resolved(path: &Path) -> PathBuf {
+    let existing = path
+        .ancestors()
+        .find_map(|ancestor| Some((ancestor, ancestor.canonicalize().ok()?)));
+    let Some((ancestor, real)) = existing else {
+        return path.to_path_buf();
+    };
+    #[cfg(windows)]
+    let real = without_verbatim_prefix(real);
+    match path.strip_prefix(ancestor) {
+        Ok(rest) if !rest.as_os_str().is_empty() => real.join(rest),
+        _ => real,
+    }
+}
+
+/// Where a file really is when it can be a link, also one whose file does not exist (yet).
+pub(crate) fn link_target(path: &Path) -> Result<PathBuf> {
+    /// As many as Codex follows; more are a circle.
+    const MAX_LINKS: usize = 40;
+
+    let mut target = path.to_path_buf();
+    for _ in 0..MAX_LINKS {
+        if !fs::symlink_metadata(&target).is_ok_and(|metadata| metadata.is_symlink()) {
+            return Ok(target);
+        }
+        let next = fs::read_link(&target).map_err(Error::io_at("following the link", &target))?;
+        // An absolute path replaces the folder it is joined to.
+        target = target.parent().unwrap_or(Path::new(".")).join(next);
+    }
+    Err(Error::Inconsistent(format!(
+        "{} is a link that leads back to itself",
+        path.display()
+    )))
+}
+
+/// The file a link points to, or the path itself: replacing a link would cut it off its file. A
+/// link whose file is gone is an error rather than something to overwrite.
 pub(crate) fn follow_link(path: &Path) -> Result<PathBuf> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_symlink() => {
-            fs::canonicalize(path).map_err(Error::io_at("reading", path))
+            fs::canonicalize(path).map_err(Error::io_at("following the link", path))
         }
         _ => Ok(path.to_path_buf()),
     }
@@ -187,6 +224,41 @@ pub(crate) fn move_to_free_name(path: &Path, preferred: &Path) -> Result<PathBuf
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_resolves_the_same_before_and_after_it_is_made() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("not/there/yet");
+        let before = resolved(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        assert_eq!(resolved(&folder), before);
+        assert_eq!(resolved(&folder.join("..").join("yet")), before);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_are_followed_whether_their_file_exists_or_not() {
+        use std::os::unix::fs::symlink;
+
+        let root = tempfile::tempdir().unwrap();
+        let path = |name: &str| root.path().join(name);
+        fs::create_dir(path("dotfiles")).unwrap();
+        symlink("second", path("first")).unwrap();
+        symlink("dotfiles/auth.json", path("second")).unwrap();
+        assert_eq!(
+            link_target(&path("first")).unwrap(),
+            path("dotfiles/auth.json")
+        );
+        fs::write(path("dotfiles/auth.json"), "{}").unwrap();
+        assert_eq!(
+            link_target(&path("first")).unwrap(),
+            path("dotfiles/auth.json")
+        );
+        assert_eq!(link_target(&path("plain")).unwrap(), path("plain"));
+
+        symlink("circle", path("circle")).unwrap();
+        assert!(link_target(&path("circle")).is_err());
+    }
 
     #[test]
     fn atomic_write_replaces_content_and_leaves_no_temporary_file() {

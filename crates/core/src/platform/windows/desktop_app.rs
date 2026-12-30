@@ -1,29 +1,27 @@
-use super::{
-    install::DesktopProgram,
-    processes::{ClaudeProcesses, ProcessTable},
+use super::{install::DesktopProgram, processes::ServiceProcesses};
+use crate::{
+    Error, Result,
+    platform::{DesktopApp, process_table::ProcessTable},
 };
-use crate::{Error, Result, platform::DesktopApp};
 use std::{
     process::Command,
     thread,
     time::{Duration, Instant},
 };
 
-/// The app inside Claude's package.
-const PACKAGE_APP: &str = "Claude";
 const QUIT_TIMEOUT: Duration = Duration::from_secs(30);
 const START_TIMEOUT: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(50);
 /// Windows' answers when an app did not follow the request to quit.
 const NOT_SHUT_DOWN: [i32; 2] = [350, 351];
 
-pub(super) struct ClaudeDesktop {
+pub(super) struct WindowsApp {
     program: DesktopProgram,
-    processes: ClaudeProcesses,
+    processes: ServiceProcesses,
 }
 
-impl ClaudeDesktop {
-    pub fn new(program: DesktopProgram, processes: ClaudeProcesses) -> Self {
+impl WindowsApp {
+    pub fn new(program: DesktopProgram, processes: ServiceProcesses) -> Self {
         Self { program, processes }
     }
 
@@ -36,17 +34,25 @@ impl ClaudeDesktop {
             // Explorer starts packages. What it returns says nothing about the app.
             DesktopProgram::Package(package) => Command::new("explorer.exe")
                 .arg(format!(
-                    r"shell:AppsFolder\{}!{PACKAGE_APP}",
-                    package.family()
+                    r"shell:AppsFolder\{}!{}",
+                    package.family(),
+                    package.app
                 ))
                 .spawn(),
             DesktopProgram::Folder(folder) => Command::new(folder.join("claude.exe")).spawn(),
         }
         .map(drop)
     }
+
+    fn quit_timeout(&self) -> Error {
+        Error::QuitTimeout {
+            service: self.processes.service(),
+            seconds: QUIT_TIMEOUT.as_secs(),
+        }
+    }
 }
 
-impl DesktopApp for ClaudeDesktop {
+impl DesktopApp for WindowsApp {
     fn quit(&self) -> Result<()> {
         let deadline = Instant::now() + QUIT_TIMEOUT;
         let table = ProcessTable::capture()?;
@@ -55,16 +61,17 @@ impl DesktopApp for ClaudeDesktop {
                 && self.is_running()?
             {
                 return Err(match error.raw_os_error() {
-                    Some(code) if NOT_SHUT_DOWN.contains(&code) => {
-                        Error::QuitTimeout(QUIT_TIMEOUT.as_secs())
+                    Some(code) if NOT_SHUT_DOWN.contains(&code) => self.quit_timeout(),
+                    _ => {
+                        let app = self.processes.service().desktop_app();
+                        Error::io(format!("asking {app} to quit"))(error)
                     }
-                    _ => Error::io("asking Claude Desktop to quit")(error),
                 });
             }
         }
         while self.is_running()? {
             if Instant::now() >= deadline {
-                return Err(Error::QuitTimeout(QUIT_TIMEOUT.as_secs()));
+                return Err(self.quit_timeout());
             }
             thread::sleep(POLL);
         }
@@ -72,7 +79,8 @@ impl DesktopApp for ClaudeDesktop {
     }
 
     fn launch(&self) -> Result<()> {
-        self.start().map_err(Error::io("starting Claude Desktop"))?;
+        let app = self.processes.service().desktop_app();
+        self.start().map_err(Error::io(format!("starting {app}")))?;
         let deadline = Instant::now() + START_TIMEOUT;
         while self
             .processes
@@ -81,7 +89,7 @@ impl DesktopApp for ClaudeDesktop {
         {
             if Instant::now() >= deadline {
                 return Err(Error::Inconsistent(format!(
-                    "Claude Desktop did not start within {} seconds",
+                    "{app} did not start within {} seconds",
                     START_TIMEOUT.as_secs()
                 )));
             }

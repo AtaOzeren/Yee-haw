@@ -2,6 +2,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { ServiceName } from "./services";
 
 export type IconName = "hat" | "boot" | "cactus" | "horseshoe" | "wagon-wheel";
 export type ColorName = "orange" | "turquoise" | "brick" | "sage" | "denim" | "mustard";
@@ -15,16 +16,23 @@ export interface Account {
   icon: IconName;
   color: ColorName;
   active: boolean;
-  claudeCodeEmail: string | null;
+  /** The email, or another short description, of the login in Claude Code or Codex. */
+  signedInAs: string | null;
   hasDesktopData: boolean;
 }
 
-export type BoardState =
-  | { kind: "fresh"; claudeCodeEmail: string | null }
-  | { kind: "legacyFound"; active: string | null; stored: string[]; claudeCodeEmail: string | null }
-  | { kind: "ready"; accounts: Account[] };
+export type ServiceState =
+  /** The service has never been used on this computer. */
+  | { kind: "absent" }
+  | { kind: "fresh"; signedInAs: string | null }
+  | { kind: "legacyFound"; active: string | null; stored: string[]; signedInAs: string | null }
+  | { kind: "ready"; accounts: Account[] }
+  | { kind: "unreadable"; message: string; hasAccounts: boolean };
 
-/** Whether to go ahead while Claude Code sessions are running. */
+/** One tab per service. */
+export type Board = Record<ServiceName, ServiceState>;
+
+/** Whether to go ahead while Claude Code or Codex sessions are running. */
 export type Sessions = "refuse" | "allow";
 
 /** A page outside Yee-haw that the About page opens in the browser. */
@@ -36,8 +44,15 @@ export interface ImportAnswers {
   sessions: Sessions;
 }
 
+/** One account: command names are unique within a service only. */
+export interface AccountKey {
+  service: ServiceName;
+  command: string;
+}
+
 /** A new name and look for the account whose command name is `command`. */
 export interface AccountEdit {
+  service: ServiceName;
   command: string;
   name: string;
   icon: IconName;
@@ -50,18 +65,21 @@ export interface SwitchResult {
 }
 
 export type CommandError =
-  | { kind: "claudeCodeRunning"; count: number }
+  | { kind: "sessionsRunning"; count: number }
   | { kind: "failed"; message: string };
 
 export const api = {
-  boardState: () => invoke<BoardState>("board_state"),
-  initAccount: (name: string) => invoke<void>("init_account", { name }),
+  boardState: () => invoke<Board>("board_state"),
+  initAccount: (service: ServiceName, name: string) =>
+    invoke<void>("init_account", { account: { service, name } }),
   importSetup: (answers: ImportAnswers) => invoke<void>("import_setup", { answers }),
-  switchAccount: (command: string, sessions: Sessions) =>
-    invoke<SwitchResult>("switch_account", { choice: { command, sessions } }),
-  addAccount: (name: string) => invoke<void>("add_account", { name }),
+  switchAccount: ({ service, command }: AccountKey, sessions: Sessions) =>
+    invoke<SwitchResult>("switch_account", { choice: { service, command, sessions } }),
+  addAccount: (service: ServiceName, name: string) =>
+    invoke<void>("add_account", { account: { service, name } }),
   editAccount: (edit: AccountEdit) => invoke<void>("edit_account", { edit }),
-  removeAccount: (command: string) => invoke<void>("remove_account", { command }),
+  removeAccount: ({ service, command }: AccountKey) =>
+    invoke<void>("remove_account", { removal: { service, command } }),
   openLink: (link: Link) => invoke<void>("open_link", { link }),
   quit: () => invoke<void>("quit"),
 };
@@ -77,9 +95,9 @@ export async function onRefreshNeeded(callback: () => void): Promise<UnlistenFn>
 
 /** A switch picked in the menu bar menu that needs an answer, or went wrong. */
 export type RideTrouble =
-  | { kind: "claudeCodeRunning"; command: string; count: number }
+  | { kind: "sessionsRunning"; service: ServiceName; command: string; count: number }
   | { kind: "failed"; message: string }
-  | { kind: "relaunchFailed"; account: string; error: string };
+  | { kind: "relaunchFailed"; service: ServiceName; account: string; error: string };
 
 /** The window opened because a switch picked in the menu bar menu ran into trouble. */
 export function onRideTrouble(callback: (trouble: RideTrouble) => void): Promise<UnlistenFn> {

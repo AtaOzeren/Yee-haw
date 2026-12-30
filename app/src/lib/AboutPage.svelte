@@ -53,12 +53,12 @@
           <div class="text">
             <p>
               Yee-haw keeps all your AI accounts on one computer and switches between them in one
-              click. Every account keeps its own login, chats and settings, and everything stays on
+              click. Every account keeps its own login and chats, and everything stays on
               your computer.
             </p>
             <p>
-              Today it rides with Claude Desktop and Claude Code: pick a poster, and both switch to
-              that account together. More trails are on the map.
+              It rides with Claude Desktop and Claude Code, and with ChatGPT and Codex: pick a
+              poster, and the app and its command line tool switch to that account together.
             </p>
           </div>
           <div class="source">

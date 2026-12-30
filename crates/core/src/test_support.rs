@@ -1,8 +1,8 @@
 //! Fakes for the operating system, so switching can be tested in a temporary folder.
 
 use crate::{
-    Error, Locations, Result,
-    platform::{DesktopApp, Processes, Recycler, SecretItem, SecretStore, System},
+    Error, Locations, Result, Service, fs_util,
+    platform::{DesktopApp, DesktopProgram, Processes, Recycler, SecretItem, SecretStore, System},
 };
 use std::{
     cell::{Cell, RefCell},
@@ -19,18 +19,25 @@ pub(crate) struct TestLocations {
 
 impl TestLocations {
     pub fn new() -> Self {
+        Self::of(Service::Claude)
+    }
+
+    pub fn of(service: Service) -> Self {
         let root = tempfile::tempdir().unwrap();
-        let base = root.path().to_path_buf();
+        let base = fs_util::resolved(root.path());
         let support_dir = base.join("Application Support");
         let trash_dir = base.join("Trash");
         fs::create_dir_all(&support_dir).unwrap();
         fs::create_dir_all(&trash_dir).unwrap();
         let locations = Locations {
-            #[cfg(not(windows))]
-            desktop_app_dir: base.join("Applications/Claude.app"),
-            #[cfg(windows)]
-            desktop_program: crate::platform::DesktopProgram::Folder(base.join("Programs/Claude")),
-            desktop_data_dir: support_dir.join("Claude"),
+            service,
+            desktop_program: Some(DesktopProgram::in_folder(
+                base.join("Programs").join(service.name()),
+            )),
+            desktop_data_dir: support_dir.join(match service {
+                Service::Claude => "Claude",
+                Service::ChatGpt => "Codex",
+            }),
             yeehaw_dir: support_dir.join("Yee-haw"),
             support_dir,
             claude_code_config_file: base.join(".claude.json"),
@@ -38,6 +45,7 @@ impl TestLocations {
                 service: "Claude Code-credentials".to_owned(),
                 account: "tester".to_owned(),
             },
+            codex_home: base.join(".codex"),
             keychain_account: "tester".to_owned(),
             bin_dir: base.join("bin"),
             trash_dir,
@@ -72,6 +80,11 @@ impl FakeSecrets {
         self.items
             .borrow_mut()
             .insert(item.clone(), value.to_owned());
+    }
+
+    /// Every stored value, whatever its item.
+    pub fn values(&self) -> Vec<String> {
+        self.items.borrow().values().cloned().collect()
     }
 
     pub fn limit_size(&self, bytes: usize) {
@@ -161,7 +174,7 @@ impl DesktopApp for FakeDesktop {
         if self.launch_fails.get() {
             return Err(Error::Tool {
                 tool: "open".to_owned(),
-                message: "Claude Desktop did not start".to_owned(),
+                message: "the app did not start".to_owned(),
             });
         }
         Ok(())
@@ -171,21 +184,30 @@ impl DesktopApp for FakeDesktop {
 #[derive(Clone, Default)]
 pub(crate) struct FakeProcesses {
     sessions: Rc<RefCell<Vec<u32>>>,
+    unknown_copy_runs: Rc<Cell<bool>>,
 }
 
 impl FakeProcesses {
+    pub fn run_unknown_copy(&self, runs: bool) {
+        self.unknown_copy_runs.set(runs);
+    }
+
     pub fn set_sessions(&self, pids: &[u32]) {
         *self.sessions.borrow_mut() = pids.to_vec();
     }
 }
 
 impl Processes for FakeProcesses {
-    fn claude_code_sessions(&self) -> Result<Vec<u32>> {
+    fn cli_sessions(&self) -> Result<Vec<u32>> {
         Ok(self.sessions.borrow().clone())
     }
 
     fn started_by_desktop(&self) -> Result<bool> {
         Ok(false)
+    }
+
+    fn is_unknown_copy_running(&self) -> Result<bool> {
+        Ok(self.unknown_copy_runs.get())
     }
 }
 
@@ -209,6 +231,8 @@ impl Recycler for FakeRecycler {
 pub(crate) struct FakeSystem {
     pub secrets: FakeSecrets,
     pub desktop: FakeDesktop,
+    /// Only the command line tool is on this computer.
+    pub without_desktop: bool,
     pub processes: FakeProcesses,
     pub recycler: Option<FakeRecycler>,
 }
@@ -217,7 +241,8 @@ impl FakeSystem {
     pub fn system(&self) -> System {
         System {
             secrets: Box::new(self.secrets.clone()),
-            desktop: Box::new(self.desktop.clone()),
+            desktop: (!self.without_desktop)
+                .then(|| Box::new(self.desktop.clone()) as Box<dyn DesktopApp>),
             processes: Box::new(self.processes.clone()),
             recycler: self
                 .recycler

@@ -10,8 +10,8 @@ use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent};
 
 pub const MAIN: &str = "main";
 
-/// Windows draws the title bar itself; a dark one goes with the board.
-#[cfg(windows)]
+/// Windows and Linux draw the title bar themselves; a dark one goes with the board.
+#[cfg(not(target_os = "macos"))]
 pub fn darken_title_bar(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN) {
         report(
@@ -37,7 +37,7 @@ pub fn show(app: &AppHandle) {
 }
 
 /// Opens the window to sort out a switch picked in the menu bar menu: answer the question about
-/// running Claude Code sessions, or read what went wrong.
+/// running sessions, or read what went wrong.
 pub fn show_ride_trouble(app: &AppHandle, trouble: &RideTrouble) {
     show(app);
     report(

@@ -1,134 +1,108 @@
 use super::install::{DesktopProgram, is_inside};
-use crate::{Error, Locations, Result, platform::Processes};
-use std::{
-    collections::HashMap,
-    path::{Path, PathBuf},
+use crate::{
+    Locations, Result, Service,
+    platform::{
+        Processes,
+        process_table::{ProcessEntry, ProcessTable},
+    },
 };
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use std::path::PathBuf;
 
 /// Claude Desktop and Claude Code both use this name; only the folder tells them apart.
 const CLAUDE_PROGRAM: &str = "claude.exe";
 /// Claude's virtual machine service. Windows keeps it running when Claude quits.
 const SERVICE_PROGRAM: &str = "cowork-svc.exe";
-/// Electron marks every process but the main one with its job.
+const CHATGPT_PROGRAM: &str = "ChatGPT.exe";
+/// Codex is the same program everywhere, also inside npm's package and the editor extensions.
+const CODEX_PROGRAM: &str = "codex.exe";
+/// ChatGPT runs its own Codex from a copy in here, inside `%LOCALAPPDATA%`.
+const CHATGPT_RUNTIME_FOLDER: &str = r"OpenAI\Codex";
+/// Electron and Chromium mark every process but the main one with its job.
 const HELPER_ARGUMENT: &str = "--type=";
+/// The apps' crash reporters: programs of their own, or the app with this job. A program the app
+/// left running can keep them alive long after the app has quit.
+const CRASH_REPORTERS: [&str; 2] = [
+    "browser_crashpad_handler.exe",
+    "chrome_crashpad_handler.exe",
+];
+const CRASH_REPORTER_ARGUMENT: &str = "--type=crashpad-handler";
 /// Older npm versions of Claude Code run as a script inside Node.js.
 const NODE_PROGRAM: &str = "node.exe";
 const NPM_PACKAGE: &str = "/@anthropic-ai/claude-code/";
 /// The native installer names each binary after its version, inside this folder.
 const NATIVE_INSTALL_FOLDER: &str = r"claude\versions";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct ProcessEntry {
-    pub pid: u32,
-    pub parent: Option<u32>,
-    /// In seconds; Windows reuses process numbers, and this tells the owners apart.
-    pub started: u64,
-    /// Empty for processes of the system and of other users, which Windows does not show.
-    pub executable: PathBuf,
-    pub arguments: Vec<String>,
-}
-
-impl ProcessEntry {
-    fn is_program(&self, name: &str) -> bool {
-        self.executable
-            .file_name()
-            .is_some_and(|file| file.eq_ignore_ascii_case(name))
-    }
-}
-
-/// A snapshot of running processes.
-pub(super) struct ProcessTable(HashMap<u32, ProcessEntry>);
-
-impl ProcessTable {
-    pub fn capture() -> Result<Self> {
-        let mut system = System::new().map_err(|error| Error::Tool {
-            tool: "listing processes".to_owned(),
-            message: error.to_string(),
-        })?;
-        system.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            ProcessRefreshKind::nothing()
-                .with_exe(UpdateKind::Always)
-                .with_cmd(UpdateKind::Always),
-        );
-        Ok(Self::of(system.processes().values().map(|process| {
-            ProcessEntry {
-                pid: process.pid().as_u32(),
-                parent: process.parent().map(Pid::as_u32),
-                started: process.start_time(),
-                executable: process.exe().map_or_else(PathBuf::new, Path::to_owned),
-                arguments: process
-                    .cmd()
-                    .iter()
-                    .map(|argument| argument.to_string_lossy().into_owned())
-                    .collect(),
-            }
-        })))
-    }
-
-    fn of(entries: impl IntoIterator<Item = ProcessEntry>) -> Self {
-        Self(
-            entries
-                .into_iter()
-                .map(|entry| (entry.pid, entry))
-                .collect(),
-        )
-    }
-
-    fn entries(&self) -> impl Iterator<Item = &ProcessEntry> {
-        self.0.values()
-    }
-
-    /// The process's parent, its parent's parent, and so on. A "parent" younger than its child
-    /// got the number of one that has ended.
-    fn ancestors(&self, pid: u32) -> impl Iterator<Item = &ProcessEntry> {
-        let mut current = self.0.get(&pid);
-        std::iter::from_fn(move || {
-            let child = current?;
-            current = child
-                .parent
-                .filter(|&parent| parent != child.pid)
-                .and_then(|parent| self.0.get(&parent))
-                .filter(|parent| parent.started <= child.started);
-            current
-        })
-    }
-}
-
-/// Finds Claude Desktop's processes and Claude Code sessions.
+/// Finds the processes of a service's desktop app and the sessions of its command line tool.
 #[derive(Debug, Clone)]
-pub(super) struct ClaudeProcesses {
-    program: DesktopProgram,
-    /// Desktop runs its own copy of Claude Code from inside its data folder.
-    data_dir: PathBuf,
+pub(super) struct ServiceProcesses {
+    service: Service,
+    program: Option<DesktopProgram>,
+    /// The apps also run programs from outside their own files: Claude Desktop its own copy of
+    /// Claude Code from its data folder, ChatGPT its own copy of Codex.
+    program_dirs: Vec<PathBuf>,
 }
 
-impl ClaudeProcesses {
+impl ServiceProcesses {
     pub fn new(locations: &Locations) -> Self {
-        Self {
-            program: locations.desktop_program.clone(),
-            data_dir: locations.desktop_data_dir.clone(),
+        let mut program_dirs = vec![locations.desktop_data_dir.clone()];
+        if let (Service::ChatGpt, Some(local)) = (
+            locations.service,
+            std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+        ) {
+            program_dirs.push(local.join(CHATGPT_RUNTIME_FOLDER));
+            if let Some(DesktopProgram::Package(package)) = &locations.desktop_program {
+                // Where Windows really puts what the package writes there.
+                program_dirs.push(
+                    package
+                        .local_cache(&local)
+                        .join("Local")
+                        .join(CHATGPT_RUNTIME_FOLDER),
+                );
+            }
         }
+        Self {
+            service: locations.service,
+            program: locations.desktop_program.clone(),
+            program_dirs,
+        }
+    }
+
+    pub fn service(&self) -> Service {
+        self.service
+    }
+
+    fn is_in_app(&self, entry: &ProcessEntry) -> bool {
+        self.program
+            .as_ref()
+            .is_some_and(|program| program.contains(&entry.executable))
     }
 
     fn belongs_to_desktop(&self, entry: &ProcessEntry) -> bool {
         !entry.is_program(SERVICE_PROGRAM)
-            && (self.program.contains(&entry.executable)
-                || is_inside(&entry.executable, &self.data_dir))
+            && (self.is_in_app(entry)
+                || self
+                    .program_dirs
+                    .iter()
+                    .any(|folder| is_inside(&entry.executable, folder)))
     }
 
     pub fn is_desktop_running(&self, table: &ProcessTable) -> bool {
-        table.entries().any(|entry| self.belongs_to_desktop(entry))
-    }
-
-    /// Claude Desktop's main process, the one that owns its window and can be asked to quit.
-    pub fn main_pids(&self, table: &ProcessTable) -> Vec<u32> {
         table
             .entries()
-            .filter(|entry| entry.is_program(CLAUDE_PROGRAM))
-            .filter(|entry| self.program.contains(&entry.executable))
+            .filter(|entry| !is_crash_reporter(entry))
+            .any(|entry| self.belongs_to_desktop(entry))
+    }
+
+    /// The desktop app's main process, the one that owns its window and can be asked to quit.
+    pub fn main_pids(&self, table: &ProcessTable) -> Vec<u32> {
+        let main_program = match self.service {
+            Service::Claude => CLAUDE_PROGRAM,
+            Service::ChatGpt => CHATGPT_PROGRAM,
+        };
+        table
+            .entries()
+            .filter(|entry| entry.is_program(main_program))
+            .filter(|entry| self.is_in_app(entry))
             .filter(|entry| {
                 !entry
                     .arguments
@@ -140,10 +114,14 @@ impl ClaudeProcesses {
     }
 
     fn sessions(&self, table: &ProcessTable, own_pid: u32) -> Vec<u32> {
+        let is_cli = match self.service {
+            Service::Claude => is_claude_code,
+            Service::ChatGpt => is_codex,
+        };
         let mut pids: Vec<u32> = table
             .entries()
             .filter(|entry| entry.pid != own_pid)
-            .filter(|entry| is_claude_code(entry))
+            .filter(|entry| is_cli(entry))
             .filter(|entry| !self.belongs_to_desktop(entry))
             .map(|entry| entry.pid)
             .collect();
@@ -152,20 +130,31 @@ impl ClaudeProcesses {
     }
 
     fn descends_from_desktop(&self, table: &ProcessTable, pid: u32) -> bool {
-        table
-            .ancestors(pid)
-            .any(|entry| self.program.contains(&entry.executable))
+        table.ancestors(pid).any(|entry| self.is_in_app(entry))
     }
 }
 
-impl Processes for ClaudeProcesses {
-    fn claude_code_sessions(&self) -> Result<Vec<u32>> {
+impl Processes for ServiceProcesses {
+    fn cli_sessions(&self) -> Result<Vec<u32>> {
         Ok(self.sessions(&ProcessTable::capture()?, std::process::id()))
     }
 
     fn started_by_desktop(&self) -> Result<bool> {
         Ok(self.descends_from_desktop(&ProcessTable::capture()?, std::process::id()))
     }
+
+    /// Windows itself refuses to move a folder that is in use.
+    fn is_unknown_copy_running(&self) -> Result<bool> {
+        Ok(false)
+    }
+}
+
+fn is_crash_reporter(entry: &ProcessEntry) -> bool {
+    CRASH_REPORTERS.iter().any(|name| entry.is_program(name))
+        || entry
+            .arguments
+            .iter()
+            .any(|argument| argument == CRASH_REPORTER_ARGUMENT)
 }
 
 fn is_claude_code(entry: &ProcessEntry) -> bool {
@@ -183,9 +172,16 @@ fn is_claude_code(entry: &ProcessEntry) -> bool {
     entry.is_program(CLAUDE_PROGRAM) || native_install || npm_script()
 }
 
+fn is_codex(entry: &ProcessEntry) -> bool {
+    entry.is_program(CODEX_PROGRAM)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        super::install::{CHATGPT_PACKAGE, CLAUDE_PACKAGE},
+        *,
+    };
 
     const APP: &str = r"C:\Program Files\WindowsApps\Claude_20.3155.1.0_x64__pzs8sxrjxfjjc\app";
     const DATA: &str = r"C:\Users\rider\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc";
@@ -262,11 +258,88 @@ mod tests {
         ]
     }
 
-    fn processes() -> ClaudeProcesses {
-        ClaudeProcesses {
-            program: DesktopProgram::Package(super::super::install::PACKAGES[0]),
-            data_dir: PathBuf::from(DATA),
+    fn processes() -> ServiceProcesses {
+        ServiceProcesses {
+            service: Service::Claude,
+            program: Some(DesktopProgram::Package(CLAUDE_PACKAGE)),
+            program_dirs: vec![PathBuf::from(DATA)],
         }
+    }
+
+    const CHATGPT_APP: &str =
+        r"C:\Program Files\WindowsApps\OpenAI.Codex_26.1215.5372.0_x64__2p2nqsd0c76g0\app";
+    const CHATGPT_RUNTIME: &str = r"C:\Users\rider\AppData\Local\OpenAI\Codex";
+
+    fn chatgpt_processes() -> ServiceProcesses {
+        ServiceProcesses {
+            service: Service::ChatGpt,
+            program: Some(DesktopProgram::Package(CHATGPT_PACKAGE)),
+            program_dirs: vec![PathBuf::from(CHATGPT_RUNTIME)],
+        }
+    }
+
+    /// ChatGPT with its own Codex, and Codex in a terminal and in an editor.
+    fn chatgpt_snapshot() -> ProcessTable {
+        let app = |file: &str| format!(r"{CHATGPT_APP}\{file}");
+        ProcessTable::of([
+            entry(700, 1, &app("ChatGPT.exe"), &["ChatGPT.exe"]),
+            entry(
+                701,
+                700,
+                &app("ChatGPT.exe"),
+                &["ChatGPT.exe", "--type=gpu-process"],
+            ),
+            entry(
+                702,
+                700,
+                &app(r"resources\codex.exe"),
+                &["codex", "app-server"],
+            ),
+            entry(
+                703,
+                700,
+                &format!(r"{CHATGPT_RUNTIME}\bin\0123456789abcdef\codex.exe"),
+                &["codex", "app-server"],
+            ),
+            entry(800, 1, r"C:\Users\rider\AppData\Roaming\npm\codex.exe", &[]),
+            entry(
+                801,
+                1,
+                r"C:\Users\rider\.vscode\extensions\openai.chatgpt\bin\windows-x86_64\codex.exe",
+                &["codex", "app-server"],
+            ),
+        ])
+    }
+
+    #[test]
+    fn chatgpts_own_codex_is_not_a_session() {
+        let table = chatgpt_snapshot();
+        assert_eq!(chatgpt_processes().sessions(&table, 1), [800, 801]);
+        assert!(chatgpt_processes().is_desktop_running(&table));
+    }
+
+    #[test]
+    fn a_crash_reporter_left_behind_is_not_waited_for() {
+        let path = |file: &str| format!(r"{CHATGPT_APP}\{file}");
+        let running = |entry| chatgpt_processes().is_desktop_running(&ProcessTable::of([entry]));
+        assert!(!running(entry(
+            710,
+            1,
+            &path("browser_crashpad_handler.exe"),
+            &[]
+        )));
+        assert!(!running(entry(
+            711,
+            1,
+            &path("ChatGPT.exe"),
+            &["ChatGPT.exe", "--type=crashpad-handler", "--no-rate-limit"],
+        )));
+        assert!(running(entry(712, 1, &path("ChatGPT.exe"), &[])));
+    }
+
+    #[test]
+    fn only_chatgpts_main_process_is_asked_to_quit() {
+        assert_eq!(chatgpt_processes().main_pids(&chatgpt_snapshot()), [700]);
     }
 
     #[test]
@@ -312,14 +385,5 @@ mod tests {
         shell.started = 499;
         let table = ProcessTable::of(entries);
         assert!(!processes().descends_from_desktop(&table, 605));
-    }
-
-    #[test]
-    fn the_real_process_list_shows_this_process() {
-        let table = ProcessTable::capture().unwrap();
-        let own = &table.0[&std::process::id()];
-        assert_eq!(own.executable, std::env::current_exe().unwrap());
-        assert!(own.arguments[0].contains("yeehaw"));
-        assert!(table.ancestors(own.pid).next().is_some());
     }
 }

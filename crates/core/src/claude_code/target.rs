@@ -1,10 +1,10 @@
-use super::{ConfigFile, credential::CredentialDocument};
+use super::{ConfigFile, credential::CredentialDocument, email};
 use crate::{
     Error, Locations, Result,
     accounts::{Account, AccountId},
     fs_util,
     platform::SecretStore,
-    target::{Stash, SwitchPlan, SwitchTarget},
+    target::{LoginTarget, Stash, SwitchPlan, SwitchTarget},
 };
 use serde_json::Value;
 
@@ -49,10 +49,7 @@ impl<'a> ClaudeCodeTarget<'a> {
     }
 
     fn stored_login(&self, id: AccountId) -> Result<Option<Value>> {
-        let Some(text) = self
-            .secrets
-            .read(&self.locations.claude_code_login_item(id))?
-        else {
+        let Some(text) = self.secrets.read(&self.locations.stored_login_item(id))? else {
             return Ok(None);
         };
         serde_json::from_str(&text)
@@ -65,8 +62,7 @@ impl<'a> ClaudeCodeTarget<'a> {
         self.config.read_account()
     }
 
-    /// Profile saved for an account that is not in use.
-    pub fn stored_profile(&self, id: AccountId) -> Result<Option<Value>> {
+    fn stored_profile(&self, id: AccountId) -> Result<Option<Value>> {
         let path = self.locations.claude_code_profile_file(id);
         let Some(text) = fs_util::read_optional(&path)? else {
             return Ok(None);
@@ -77,7 +73,7 @@ impl<'a> ClaudeCodeTarget<'a> {
     }
 
     fn store_login(&self, id: AccountId, login: Option<&Value>) -> Result<()> {
-        let item = self.locations.claude_code_login_item(id);
+        let item = self.locations.stored_login_item(id);
         match login {
             Some(login) => self.secrets.write(&item, &login.to_string()),
             None => self.secrets.delete(&item),
@@ -104,7 +100,7 @@ impl SwitchTarget for ClaudeCodeTarget<'_> {
     fn check(&self, plan: &SwitchPlan) -> Result<()> {
         let (_, document) = self.read_credentials()?;
         if let Some(login) = document.login() {
-            let item = self.locations.claude_code_login_item(plan.from.id);
+            let item = self.locations.stored_login_item(plan.from.id);
             self.secrets.check_fits(&item, &login.to_string())?;
         }
         self.config.read_account()?;
@@ -138,5 +134,27 @@ impl SwitchTarget for ClaudeCodeTarget<'_> {
             });
         }
         Ok(())
+    }
+}
+
+impl LoginTarget for ClaudeCodeTarget<'_> {
+    fn signed_in_as(&self) -> Result<Option<String>> {
+        Ok(self
+            .active_profile()?
+            .as_ref()
+            .and_then(email)
+            .map(str::to_owned))
+    }
+
+    fn stored_signed_in_as(&self, id: AccountId) -> Result<Option<String>> {
+        Ok(self
+            .stored_profile(id)?
+            .as_ref()
+            .and_then(email)
+            .map(str::to_owned))
+    }
+
+    fn forget(&self, id: AccountId) -> Result<()> {
+        self.secrets.delete(&self.locations.stored_login_item(id))
     }
 }

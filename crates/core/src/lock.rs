@@ -7,7 +7,15 @@ use std::{
 /// Held while accounts change, so the menu bar app and the CLI never switch at the same time.
 /// The operating system releases it when the process ends, even after a crash.
 pub(crate) struct SwitchLock {
-    _file: File,
+    file: File,
+}
+
+impl Drop for SwitchLock {
+    /// Closing the file is not enough: a program that another thread starts at this moment holds a
+    /// copy of it for an instant, and with it the lock. After a failure closing still does it.
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
+    }
 }
 
 impl SwitchLock {
@@ -22,7 +30,7 @@ impl SwitchLock {
             .open(path)
             .map_err(Error::io_at("opening", path))?;
         match file.try_lock() {
-            Ok(()) => Ok(Self { _file: file }),
+            Ok(()) => Ok(Self { file }),
             Err(TryLockError::WouldBlock) => Err(Error::Busy),
             Err(TryLockError::Error(error)) => Err(Error::io_at("locking", path)(error)),
         }
@@ -32,6 +40,16 @@ impl SwitchLock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_copy_of_the_file_does_not_keep_the_lock() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("switch.lock");
+        let lock = SwitchLock::acquire(&path).unwrap();
+        let _copy = lock.file.try_clone().unwrap();
+        drop(lock);
+        assert!(SwitchLock::acquire(&path).is_ok());
+    }
 
     #[test]
     fn second_holder_is_refused_until_the_first_lets_go() {
