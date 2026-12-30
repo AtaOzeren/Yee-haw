@@ -37,7 +37,8 @@ jobs:
 
   # Built on the oldest supported Ubuntu: a program needs at least the C library it was built with.
   # The packages can be tried on a Linux computer, like the Windows installer.
-  linux:
+  linux-packages:
+    name: linux ${{ matrix.arch }}
     strategy:
       matrix:
         include:
@@ -63,3 +64,12 @@ jobs:
             target/release/bundle/appimage/*.AppImage
           if-no-files-found: error
           retention-days: 14
+
+  # The rule that protects main waits for a check called "linux", which the jobs above are not.
+  linux:
+    needs: linux-packages
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that both Linux builds passed
+        run: test "${{ needs.linux-packages.result }}" = success
