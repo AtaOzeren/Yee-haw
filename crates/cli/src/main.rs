@@ -3,13 +3,13 @@ mod output;
 mod prompts;
 
 use anyhow::{Result, bail};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::{path::Path, process::ExitCode};
 use yeehaw_core::{
-    AccountManager, Destination, Environment, Error, Locations, RemovedData, SessionPolicy,
-    SetupState, SwitchOutcome, SwitchRequest,
+    AccountManager, Destination, Environment, Error, Locations, RemovedData, Service,
+    SessionPolicy, SetupState, SwitchOutcome, SwitchRequest,
     accounts::{AccountRequest, CommandName, DisplayName},
-    commands::{self, account_command},
+    commands::{self, AccountCommand},
     platform::System,
 };
 
@@ -20,12 +20,32 @@ const TRASH: &str = if cfg!(windows) {
     "Trash"
 };
 
-/// Switch Claude Desktop and Claude Code between accounts.
+/// Switch Claude Desktop and Claude Code, or ChatGPT and Codex, between accounts.
 #[derive(Parser)]
 #[command(name = "yeehaw", version, about)]
 struct Cli {
+    /// Whose accounts are meant [default: claude; list and doctor cover both]
+    #[arg(long, short, global = true, value_enum, value_name = "SERVICE")]
+    service: Option<ServiceName>,
     #[command(subcommand)]
     command: Command,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ServiceName {
+    Claude,
+    /// The ChatGPT desktop app and Codex
+    #[value(alias = "codex")]
+    Chatgpt,
+}
+
+impl From<ServiceName> for Service {
+    fn from(name: ServiceName) -> Self {
+        match name {
+            ServiceName::Claude => Self::Claude,
+            ServiceName::Chatgpt => Self::ChatGpt,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -48,7 +68,8 @@ enum Command {
         command: CommandOption,
     },
     /// Bring in a setup made by the claude-switch script
-    #[cfg_attr(windows, command(hide = true))] // The script only ever ran on macOS.
+    #[cfg_attr(not(target_os = "macos"), command(hide = true))]
+    // The script only ran on macOS.
     Import,
     /// Add an account; you log in to it after the first switch
     Add {
@@ -56,7 +77,7 @@ enum Command {
         #[command(flatten)]
         command: CommandOption,
     },
-    /// Rename an account and its yeehaw-claude-<account> command
+    /// Rename an account and its yeehaw-<service>-<account> command
     Rename {
         /// Current account name or command name
         account: String,
@@ -66,11 +87,11 @@ enum Command {
     },
     #[cfg_attr(
         windows,
-        doc = "Remove an account: its Claude Desktop data goes to the Recycle Bin"
+        doc = "Remove an account: its desktop app data goes to the Recycle Bin"
     )]
     #[cfg_attr(
         not(windows),
-        doc = "Remove an account: its Claude Desktop data goes to the Trash"
+        doc = "Remove an account: its desktop app data goes to the Trash"
     )]
     Remove {
         account: String,
@@ -78,16 +99,16 @@ enum Command {
         #[arg(long, short)]
         yes: bool,
     },
-    /// Check the setup and repair yeehaw-claude-<account> commands
+    /// Check the setup and repair the yeehaw-<service>-<account> commands
     Doctor,
-    /// Used by the Windows uninstaller: removes the yeehaw-claude-<account> commands
+    /// Used by the uninstaller: removes the yeehaw-<service>-<account> commands
     #[command(hide = true)]
     RemoveCommands,
 }
 
 #[derive(Args)]
 struct CommandOption {
-    /// Command name to use instead of one derived from the name (yeehaw-claude-<command>)
+    /// Command name to use instead of one derived from the name (yeehaw-<service>-<command>)
     // Without an id of its own it would share one with the account's `name`.
     #[arg(id = "command", long = "command", value_name = "COMMAND")]
     name: Option<String>,
@@ -95,17 +116,17 @@ struct CommandOption {
 
 #[derive(Args, Clone, Copy)]
 struct SwitchOptions {
-    /// Switch even if Claude Code sessions are running
+    /// Switch even if Claude Code or Codex sessions are running
     #[arg(long, short)]
     yes: bool,
-    /// Set by Yee-haw itself when it continues a switch outside Claude Desktop
+    /// Set by Yee-haw itself when it continues a switch outside the desktop app
     #[arg(long, hide = true)]
     detached: bool,
 }
 
-/// `yeehaw-claude-<account>`: the account comes from the program name.
+/// `yeehaw-claude-<account>` or `yeehaw-chatgpt-<account>`: both come from the program name.
 #[derive(Parser)]
-#[command(about = "Switch Claude Desktop and Claude Code to this account.")]
+#[command(about = "Switch the desktop app and the command line tool to this account.")]
 struct AccountShortcut {
     #[command(flatten)]
     options: SwitchOptions,
@@ -126,17 +147,23 @@ fn run() -> Result<()> {
         .next()
         .and_then(|path| Path::new(&path).file_name()?.to_str().map(str::to_owned))
         .unwrap_or_default();
-    if let Some(command) = account_command(&program) {
+    if let Some(AccountCommand { service, account }) = AccountCommand::parse(&program) {
         let shortcut = AccountShortcut::parse();
         return switch(
-            &account_manager()?,
+            &account_manager(service)?,
             &SwitchCommand {
-                destination: Destination::Command(command.to_owned()),
+                destination: Destination::Command(account.to_owned()),
                 options: shortcut.options,
             },
         );
     }
-    match Cli::parse().command {
+    let Cli {
+        service: chosen,
+        command,
+    } = Cli::parse();
+    let chosen = chosen.map(Service::from);
+    let service = chosen.unwrap_or(Service::Claude);
+    match command {
         Command::Switch { account, options } => {
             let destination = match account {
                 None => Destination::Previous,
@@ -145,47 +172,54 @@ fn run() -> Result<()> {
                 Some(query) => Destination::Account(query),
             };
             switch(
-                &account_manager()?,
+                &account_manager(service)?,
                 &SwitchCommand {
                     destination,
                     options,
                 },
             )
         }
-        Command::List => list(&account_manager()?),
-        Command::Status => status(&account_manager()?),
-        Command::Init { name, command } => {
-            init(&account_manager()?, &account_request(&name, &command)?)
-        }
-        Command::Import => import(&account_manager()?),
-        Command::Add { name, command } => {
-            add(&account_manager()?, &account_request(&name, &command)?)
-        }
+        Command::List => list(chosen),
+        Command::Status => status(&account_manager(service)?),
+        Command::Init { name, command } => init(
+            &account_manager(service)?,
+            &account_request(&name, &command)?,
+        ),
+        Command::Import => import(&account_manager(service)?),
+        Command::Add { name, command } => add(
+            &account_manager(service)?,
+            &account_request(&name, &command)?,
+        ),
         Command::Rename {
             account,
             new_name,
             command,
         } => rename(
-            &account_manager()?,
+            &account_manager(service)?,
             &account,
             &account_request(&new_name, &command)?,
         ),
         Command::Remove { account, yes } => {
             if !yes {
-                confirm_removal(&account)?;
+                confirm_removal(service, &account)?;
             }
-            remove(&account_manager()?, &account)
+            remove(&account_manager(service)?, &account)
         }
-        Command::Doctor => doctor(&account_manager()?),
+        Command::Doctor => doctor(chosen),
         Command::RemoveCommands => remove_commands(),
     }
 }
 
-fn account_manager() -> Result<AccountManager> {
+fn account_manager(service: Service) -> yeehaw_core::Result<AccountManager> {
     let environment = Environment::from_process()?;
-    let executable = std::env::current_exe()?.canonicalize()?;
-    let locations = Locations::native(&environment, executable)?;
-    let system = System::native(&locations)?;
+    let executable = std::env::current_exe()
+        .and_then(|path| path.canonicalize())
+        .map_err(|source| Error::Io {
+            context: "finding the yeehaw program".to_owned(),
+            source,
+        })?;
+    let locations = Locations::native(service, &environment, executable)?;
+    let system = System::native(&locations);
     Ok(AccountManager::new(locations, system))
 }
 
@@ -208,7 +242,7 @@ fn ensure_ready(manager: &AccountManager) -> Result<()> {
             println!("Found a claude-switch setup; bringing it in.");
             import(manager)
         }
-        SetupState::Fresh => Err(Error::NotInitialized.into()),
+        SetupState::Fresh => Err(Error::NotInitialized(manager.service()).into()),
     }
 }
 
@@ -228,7 +262,7 @@ fn switch(manager: &AccountManager, command: &SwitchCommand) -> Result<()> {
                 running_sessions: SessionPolicy::Allow,
             },
         );
-        handoff::notify(&output::notification(&outcome));
+        handoff::notify(&output::notification(manager.service(), &outcome));
         return outcome.map(|_| ());
     }
     ensure_ready(manager)?;
@@ -238,13 +272,14 @@ fn switch(manager: &AccountManager, command: &SwitchCommand) -> Result<()> {
     } else {
         prompts::session_policy(manager)?
     };
-    let leaves_claude_running = target.id == manager.active_account()?.id;
-    if !leaves_claude_running && manager.started_by_desktop()? {
+    let leaves_app_running = target.id == manager.active_account()?.id;
+    if !leaves_app_running && manager.started_by_desktop()? {
         handoff::spawn_switch(manager.locations(), &target)?;
         println!(
-            "Claude Desktop will restart as {}. The switch runs outside Claude so quitting Claude does not stop it; log: {}",
+            "{app} will restart as {}. The switch runs outside {app}, so quitting it does not stop the switch; log: {}",
             target.name,
-            manager.locations().switch_log().display()
+            manager.locations().switch_log().display(),
+            app = manager.service().desktop_app()
         );
         return Ok(());
     }
@@ -260,14 +295,73 @@ fn switch(manager: &AccountManager, command: &SwitchCommand) -> Result<()> {
 
 fn switch_here(manager: &AccountManager, request: &SwitchRequest) -> Result<SwitchOutcome> {
     let outcome = manager.switch(request)?;
-    println!("{}", output::describe(&outcome));
+    println!("{}", output::describe(manager.service(), &outcome));
     Ok(outcome)
 }
 
-fn list(manager: &AccountManager) -> Result<()> {
-    ensure_ready(manager)?;
-    output::summaries(&manager.summaries()?);
-    Ok(())
+/// The accounts of one service, or of every service that has any.
+fn list(chosen: Option<Service>) -> Result<()> {
+    if let Some(service) = chosen {
+        let manager = account_manager(service)?;
+        ensure_ready(&manager)?;
+        output::summaries(service, &manager.summaries()?);
+        return Ok(());
+    }
+    let in_use = ServicesInUse::find()?;
+    let mut troubles = in_use.troubles;
+    let has_headings = in_use.managers.len() > 1;
+    for manager in &in_use.managers {
+        match ensure_ready(manager).and_then(|()| Ok(manager.summaries()?)) {
+            Ok(summaries) => {
+                if has_headings {
+                    println!("{}", manager.service());
+                }
+                output::summaries(manager.service(), &summaries);
+            }
+            Err(error) => troubles.push(format!("{}: {error}", manager.service())),
+        }
+    }
+    if troubles.is_empty() {
+        Ok(())
+    } else {
+        bail!(troubles.join("\nyeehaw: "))
+    }
+}
+
+/// The services with accounts, or with a claude-switch setup to bring in.
+struct ServicesInUse {
+    managers: Vec<AccountManager>,
+    /// What stands in the way of services that have accounts, too. It is no reason to leave the
+    /// other service alone.
+    troubles: Vec<String>,
+}
+
+impl ServicesInUse {
+    /// Fails when there is not even one such service.
+    fn find() -> Result<Self> {
+        let environment = Environment::from_process()?;
+        let mut managers = Vec::new();
+        let mut troubles = Vec::new();
+        let mut reason = None;
+        for service in Service::ALL {
+            let state =
+                account_manager(service).and_then(|manager| Ok((manager.setup_state()?, manager)));
+            match state {
+                Ok((SetupState::Fresh, _)) => {}
+                Ok((_, manager)) => managers.push(manager),
+                Err(error) if environment.has_accounts(service) => {
+                    troubles.push(format!("{service}: {error}"));
+                }
+                Err(error) => reason = reason.or(Some(error)),
+            }
+        }
+        if managers.is_empty() && troubles.is_empty() {
+            return Err(reason
+                .unwrap_or(Error::NotInitialized(Service::Claude))
+                .into());
+        }
+        Ok(Self { managers, troubles })
+    }
 }
 
 fn status(manager: &AccountManager) -> Result<()> {
@@ -297,8 +391,10 @@ fn add(manager: &AccountManager, request: &AccountRequest) -> Result<()> {
     ensure_ready(manager)?;
     let change = manager.add(request.clone())?;
     println!(
-        "New rider in town: {}. Switch with yeehaw-claude-{} and log in once.",
-        change.account.name, change.account.command
+        "New rider in town: {}. Switch with {}{} and log in once.",
+        change.account.name,
+        manager.service().command_prefix(),
+        change.account.command
     );
     output::links(manager.locations(), &change.links);
     Ok(())
@@ -308,16 +404,20 @@ fn rename(manager: &AccountManager, account: &str, request: &AccountRequest) -> 
     ensure_ready(manager)?;
     let change = manager.rename(account, request.clone())?;
     println!(
-        "Renamed to {} (yeehaw-claude-{}).",
-        change.account.name, change.account.command
+        "Renamed to {} ({}{}).",
+        change.account.name,
+        manager.service().command_prefix(),
+        change.account.command
     );
     output::links(manager.locations(), &change.links);
     Ok(())
 }
 
-fn confirm_removal(account: &str) -> Result<()> {
+fn confirm_removal(service: Service, account: &str) -> Result<()> {
     let question = format!(
-        "Remove {account}? Its Claude Desktop data goes to the {TRASH} and its saved Claude Code login is deleted."
+        "Remove the {service} account {account}? Its {} data goes to the {TRASH} and its saved {} login is deleted.",
+        service.desktop_app(),
+        service.cli()
     );
     if prompts::confirm(&question)? {
         Ok(())
@@ -330,14 +430,15 @@ fn remove(manager: &AccountManager, account: &str) -> Result<()> {
     ensure_ready(manager)?;
     let removed = manager.remove(account)?;
     println!("Ran {} out of town.", removed.account.name);
+    let app = manager.service().desktop_app();
     match &removed.data {
         RemovedData::Nothing => {}
         RemovedData::Trashed(folder) => {
-            println!("Its Claude Desktop data is in {}.", folder.display());
+            println!("Its {app} data is in {}.", folder.display());
         }
-        RemovedData::Recycled => println!("Its Claude Desktop data is in the {TRASH}."),
+        RemovedData::Recycled => println!("Its {app} data is in the {TRASH}."),
         RemovedData::Kept { folder, reason } => println!(
-            "Its Claude Desktop data could not be put in the {TRASH} ({reason}); it is in {}.",
+            "Its {app} data could not be put in the {TRASH} ({reason}); it is in {}.",
             folder.display()
         ),
     }
@@ -345,7 +446,7 @@ fn remove(manager: &AccountManager, account: &str) -> Result<()> {
     Ok(())
 }
 
-/// Works without Claude Desktop, which may be gone already when Yee-haw is uninstalled.
+/// Works without the desktop apps, which may be gone already when Yee-haw is uninstalled.
 fn remove_commands() -> Result<()> {
     for name in commands::remove_all(&Environment::from_process()?)?.removed {
         println!("Removed command {name}");
@@ -353,22 +454,36 @@ fn remove_commands() -> Result<()> {
     Ok(())
 }
 
-fn doctor(manager: &AccountManager) -> Result<()> {
-    let report = manager.doctor()?;
-    if let Some(links) = &report.links {
-        output::links(manager.locations(), links);
-        if links.created.is_empty() {
-            output::path_hint(manager.locations());
+/// Checks one service, or every service in use.
+fn doctor(chosen: Option<Service>) -> Result<()> {
+    let ServicesInUse { managers, troubles } = match chosen {
+        Some(service) => ServicesInUse {
+            managers: vec![account_manager(service)?],
+            troubles: Vec::new(),
+        },
+        None => ServicesInUse::find()?,
+    };
+    let mut problems = troubles;
+    let mut commands_created = false;
+    for manager in &managers {
+        let report = manager.doctor()?;
+        if let Some(links) = &report.links {
+            output::links(manager.locations(), links);
+            commands_created |= !links.created.is_empty();
         }
+        problems.extend(report.problems);
     }
-    if report.problems.is_empty() {
+    if let (false, Some(manager)) = (commands_created, managers.first()) {
+        output::path_hint(manager.locations());
+    }
+    if problems.is_empty() {
         println!("All good.");
         return Ok(());
     }
-    for problem in &report.problems {
+    for problem in &problems {
         println!("Problem: {problem}");
     }
-    bail!("{} problem(s) found", report.problems.len())
+    bail!("{} problem(s) found", problems.len())
 }
 
 #[cfg(test)]
@@ -390,5 +505,31 @@ mod tests {
         };
         assert_eq!(name, "Side Project");
         assert_eq!(command.name.as_deref(), Some("boss"));
+    }
+
+    fn service_of(arguments: &[&str]) -> Option<Service> {
+        Cli::parse_from(arguments).service.map(Service::from)
+    }
+
+    #[test]
+    fn the_service_can_stand_before_or_after_the_command() {
+        assert_eq!(service_of(&["yeehaw", "list"]), None);
+        for arguments in [
+            ["yeehaw", "--service", "chatgpt", "status"],
+            ["yeehaw", "status", "--service", "chatgpt"],
+            ["yeehaw", "status", "-s", "codex"],
+        ] {
+            assert_eq!(service_of(&arguments), Some(Service::ChatGpt));
+        }
+    }
+
+    /// The account commands on Windows and the detached switch are written with it.
+    #[test]
+    fn the_option_core_writes_is_understood() {
+        for service in Service::ALL {
+            let line = format!("yeehaw switch ata{} --yes", service.cli_option());
+            let words: Vec<&str> = line.split(' ').collect();
+            assert_eq!(service_of(&words).unwrap_or(Service::Claude), service);
+        }
     }
 }

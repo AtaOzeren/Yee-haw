@@ -1,58 +1,59 @@
 use std::path::Path;
-use yeehaw_core::{AccountSummary, ImportReport, Locations, SwitchOutcome, commands::LinkReport};
+use yeehaw_core::{
+    AccountSummary, DesktopStart, ImportReport, Locations, Service, SwitchOutcome,
+    commands::LinkReport,
+};
 
-pub fn describe(outcome: &SwitchOutcome) -> String {
-    match outcome {
-        SwitchOutcome::Switched {
-            to,
-            relaunch_error: None,
-            ..
-        } => format!("🤠 Ridin' as {} now. Claude Desktop is starting.", to.name),
-        SwitchOutcome::Switched {
-            to,
-            relaunch_error: Some(error),
-            ..
-        } => format!(
-            "🤠 Ridin' as {} now, but Claude Desktop did not start ({error}); open it yourself.",
-            to.name
+pub fn describe(service: Service, outcome: &SwitchOutcome) -> String {
+    let app = service.desktop_app();
+    let (greeting, desktop) = match outcome {
+        SwitchOutcome::Switched { to, desktop, .. } => {
+            (format!("🤠 Ridin' as {} now", to.name), desktop)
+        }
+        SwitchOutcome::AlreadyActive { account, desktop } => (
+            format!("{} is already in the saddle", account.name),
+            desktop,
         ),
-        SwitchOutcome::AlreadyActive(account) => format!(
-            "{} is already in the saddle; opening Claude Desktop.",
-            account.name
-        ),
+    };
+    match desktop {
+        DesktopStart::Started => format!("{greeting}. {app} is starting."),
+        DesktopStart::Failed(error) => {
+            format!("{greeting}, but {app} did not start ({error}); open it yourself.")
+        }
+        DesktopStart::NotInstalled => format!("{greeting}."),
     }
 }
 
 /// Text for the notification that ends a switch nobody watches in a terminal.
-pub fn notification(outcome: &anyhow::Result<SwitchOutcome>) -> String {
+pub fn notification(service: Service, outcome: &anyhow::Result<SwitchOutcome>) -> String {
     match outcome {
-        Ok(outcome) => describe(outcome),
+        Ok(outcome) => describe(service, outcome),
         Err(error) => format!("Switch failed: {error}"),
     }
 }
 
-pub fn summaries(summaries: &[AccountSummary]) {
+pub fn summaries(service: Service, summaries: &[AccountSummary]) {
+    let prefix = service.command_prefix();
     let name_width = column_width(summaries, |summary| {
         summary.account.name.as_str().chars().count()
     });
     let command_width = column_width(summaries, |summary| {
-        "yeehaw-claude-".len() + summary.account.command.as_str().len()
+        prefix.len() + summary.account.command.as_str().len()
     });
     for summary in summaries {
         let marker = if summary.active { "★" } else { " " };
-        let command = format!("yeehaw-claude-{}", summary.account.command);
-        let code = summary
-            .claude_code_email
-            .as_deref()
-            .unwrap_or("not logged in");
-        let desktop_note = if summary.active || summary.has_desktop_data {
+        let command = format!("{prefix}{}", summary.account.command);
+        let login = summary.signed_in_as.as_deref().unwrap_or("not logged in");
+        let was_used = summary.active || summary.has_desktop_data || summary.signed_in_as.is_some();
+        let desktop_note = if was_used {
             ""
         } else {
             "  (log in after the first switch)"
         };
         println!(
-            "{marker} {:<name_width$}  {command:<command_width$}  Claude Code: {code}{desktop_note}",
-            summary.account.name.as_str()
+            "{marker} {:<name_width$}  {command:<command_width$}  {}: {login}{desktop_note}",
+            summary.account.name.as_str(),
+            service.cli()
         );
     }
 }
@@ -133,10 +134,51 @@ fn is_same_folder(first: &Path, second: &Path) -> bool {
     spelling(first) == spelling(second)
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use super::*;
+    use yeehaw_core::accounts::{Account, AccountRequest, DisplayName, Registry};
 
+    fn work() -> Account {
+        let request = AccountRequest::named(DisplayName::parse("work").unwrap());
+        Registry::new(request).active().clone()
+    }
+
+    #[test]
+    fn a_switch_names_the_app_of_its_service() {
+        let switched = |desktop| SwitchOutcome::Switched {
+            from: work(),
+            to: work(),
+            desktop,
+        };
+        let describe = |desktop| describe(Service::ChatGpt, &switched(desktop));
+        assert_eq!(
+            describe(DesktopStart::Started),
+            "🤠 Ridin' as work now. ChatGPT is starting."
+        );
+        assert_eq!(
+            describe(DesktopStart::NotInstalled),
+            "🤠 Ridin' as work now."
+        );
+        assert_eq!(
+            describe(DesktopStart::Failed("no screen".to_owned())),
+            "🤠 Ridin' as work now, but ChatGPT did not start (no screen); open it yourself."
+        );
+    }
+
+    #[test]
+    fn the_account_in_use_is_only_opened() {
+        let outcome = SwitchOutcome::AlreadyActive {
+            account: work(),
+            desktop: DesktopStart::Started,
+        };
+        assert_eq!(
+            describe(Service::Claude, &outcome),
+            "work is already in the saddle. Claude Desktop is starting."
+        );
+    }
+
+    #[cfg(windows)]
     #[test]
     fn folders_in_path_are_recognized_in_any_spelling() {
         let folder = Path::new(r"C:\Users\Işık\.local\bin");

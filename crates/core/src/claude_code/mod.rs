@@ -2,22 +2,24 @@
 
 mod config_file;
 mod credential;
+// Only macOS has a Keychain; other systems build this for the tests alone.
+#[cfg(any(target_os = "macos", test))]
 mod keychain;
 mod target;
 
 pub(crate) use config_file::{ConfigFile, email};
-pub use keychain::{credentials_item, keychain_account};
 pub(crate) use target::ClaudeCodeTarget;
 
-use crate::Environment;
+use crate::{Environment, platform::SecretItem};
 use std::path::PathBuf;
 
 const LEGACY_CONFIG_FILE: &str = ".config.json";
 const CONFIG_FILE: &str = ".claude.json";
+const FALLBACK_ACCOUNT: &str = "claude-code-user";
 
 /// `~/.claude.json`, or the file Claude Code picks when `CLAUDE_CONFIG_DIR` is set or an old
 /// `.config.json` is still around.
-pub fn config_file_path(environment: &Environment) -> PathBuf {
+pub(crate) fn config_file_path(environment: &Environment) -> PathBuf {
     let legacy = config_dir(environment).join(LEGACY_CONFIG_FILE);
     if legacy.exists() {
         return legacy;
@@ -29,10 +31,54 @@ pub fn config_file_path(environment: &Environment) -> PathBuf {
         .join(CONFIG_FILE)
 }
 
-/// Where Claude Code keeps its login on Windows.
-#[cfg(windows)]
-pub(crate) fn credentials_file(environment: &Environment) -> PathBuf {
-    config_dir(environment).join(".credentials.json")
+/// Claude Code's login: an item in the Keychain on macOS.
+#[cfg(target_os = "macos")]
+pub(crate) fn credentials_item(environment: &Environment) -> SecretItem {
+    keychain::credentials_item(environment)
+}
+
+/// Claude Code's login: on Windows and Linux a file, whose path is the item's service.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn credentials_item(environment: &Environment) -> SecretItem {
+    SecretItem {
+        service: config_dir(environment)
+            .join(".credentials.json")
+            .display()
+            .to_string(),
+        account: keychain_account(environment),
+    }
+}
+
+/// Fails where Claude Code would keep its login in a file Yee-haw does not know.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn check_environment(environment: &Environment) -> crate::Result<()> {
+    if environment
+        .secure_storage_config_dir
+        .as_ref()
+        .is_some_and(|folder| !folder.is_empty())
+    {
+        return Err(crate::Error::Inconsistent(
+            "CLAUDE_SECURESTORAGE_CONFIG_DIR is set, and Yee-haw does not know where Claude Code \
+             keeps its login then"
+                .to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// `$USER`, or a fixed name when `$USER` has characters Claude Code does not accept.
+pub(crate) fn keychain_account(environment: &Environment) -> String {
+    let accepted = |user: &&String| {
+        !user.is_empty()
+            && user
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character))
+    };
+    environment
+        .user
+        .as_ref()
+        .filter(accepted)
+        .map_or_else(|| FALLBACK_ACCOUNT.to_owned(), Clone::clone)
 }
 
 fn config_dir(environment: &Environment) -> PathBuf {
@@ -51,7 +97,7 @@ mod tests {
             home: home.to_path_buf(),
             user: Some("ata".to_owned()),
             claude_config_dir: config_dir.map(str::to_owned),
-            secure_storage_config_dir: None,
+            ..Environment::default()
         }
     }
 
@@ -83,5 +129,16 @@ mod tests {
             config_file_path(&environment(home.path(), None)),
             home.path().join(".claude/.config.json")
         );
+    }
+
+    #[test]
+    fn unusual_user_names_fall_back() {
+        for user in [None, Some(String::new()), Some("rider çöl".to_owned())] {
+            let environment = Environment {
+                user,
+                ..Environment::default()
+            };
+            assert_eq!(keychain_account(&environment), FALLBACK_ACCOUNT);
+        }
     }
 }

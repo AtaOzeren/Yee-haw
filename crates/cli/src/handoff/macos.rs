@@ -1,32 +1,10 @@
-use std::{
-    os::unix::process::{CommandExt, parent_id},
-    process::Command,
-    thread,
-    time::{Duration, Instant},
-};
-use yeehaw_core::AccountManager;
+use std::{os::unix::process::CommandExt, path::Path, process::Command};
 
-const LAUNCHD_PID: u32 = 1;
-const DETACH_TIMEOUT: Duration = Duration::from_secs(5);
-const DETACH_POLL: Duration = Duration::from_millis(10);
-
-pub fn detach(command: &mut Command) {
+/// In a process group of its own, which Ctrl+C in the terminal does not reach.
+pub fn detached(executable: &Path) -> Command {
+    let mut command = Command::new(executable);
     command.process_group(0);
-}
-
-/// The process that started this one exits right away; once launchd has adopted this process,
-/// Claude Desktop is no longer among its ancestors.
-pub fn wait_until_detached(_manager: &AccountManager) {
-    let deadline = Instant::now() + DETACH_TIMEOUT;
-    while parent_id() != LAUNCHD_PID {
-        if Instant::now() >= deadline {
-            eprintln!(
-                "Still attached to the starting process after {DETACH_TIMEOUT:?}; switching anyway."
-            );
-            return;
-        }
-        thread::sleep(DETACH_POLL);
-    }
+    command
 }
 
 /// Nobody watches a detached switch's terminal, so the result becomes a notification. A failure
@@ -49,6 +27,9 @@ pub fn notify(message: &str) {
 fn applescript_string(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
+
+#[cfg(test)]
+pub use super::unix_echoing_program as echoing_program;
 
 #[cfg(test)]
 mod tests {

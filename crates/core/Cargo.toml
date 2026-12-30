@@ -7,18 +7,27 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+base64 = "0.23"
 deunicode.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 toml.workspace = true
-unicode-normalization.workspace = true
 uuid.workspace = true
 
-[target.'cfg(windows)'.dependencies]
+[target.'cfg(target_os = "macos")'.dependencies]
+unicode-normalization.workspace = true
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
 keyring-core = "1"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["process"] }
+zbus-secret-service-keyring-store = { version = "2", features = ["crypto-rust"] }
+
+[target.'cfg(windows)'.dependencies]
 winapi-util = "0.1"
 windows-native-keyring-store = "1"
 winreg = "0.56"
@@ -26,6 +35,7 @@ yeehaw-win32.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+unicode-normalization.workspace = true
 
 [lints]
 workspace = true

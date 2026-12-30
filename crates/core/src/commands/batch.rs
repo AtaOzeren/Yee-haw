@@ -1,7 +1,7 @@
 //! Account commands are small batch files: links need extra rights on Windows, and a second name
 //! for the binary would keep starting the old version after an update.
 
-use super::{LinkState, account_command};
+use super::{AccountCommand, LinkState};
 use crate::{Error, Result, fs_util};
 use std::{
     fs,
@@ -44,11 +44,11 @@ pub fn create(path: &Path, executable: &Path) -> Result<()> {
 }
 
 fn contents(path: &Path, executable: &Path) -> Result<String> {
-    let account = path
+    let AccountCommand { service, account } = path
         .file_name()
         .and_then(|name| name.to_str())
         .and_then(command_in)
-        .and_then(account_command)
+        .and_then(AccountCommand::parse)
         .ok_or_else(|| {
             Error::Inconsistent(format!("{} is not an account command", path.display()))
         })?;
@@ -63,7 +63,8 @@ fn contents(path: &Path, executable: &Path) -> Result<String> {
         ))
     })?;
     Ok(format!(
-        "{MARKER}\r\n@\"{program}\" switch {account} %*\r\n"
+        "{MARKER}\r\n@\"{program}\" switch {account}{} %*\r\n",
+        service.cli_option()
     ))
 }
 

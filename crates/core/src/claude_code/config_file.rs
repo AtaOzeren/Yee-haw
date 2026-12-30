@@ -61,7 +61,7 @@ impl ConfigFile {
         }
         let text = serde_json::to_string_pretty(&Value::Object(document))
             .map_err(|error| Error::format(self.path.display().to_string(), &error))?;
-        fs_util::write_atomically(&self.real_path()?, text.as_bytes())
+        fs_util::write_atomically(&fs_util::follow_link(&self.path)?, text.as_bytes())
     }
 
     fn read_document(&self) -> Result<Option<Map<String, Value>>> {
@@ -75,17 +75,6 @@ impl ConfigFile {
                 &"it is not a JSON object",
             )),
             Err(error) => Err(Error::format(self.path.display().to_string(), &error)),
-        }
-    }
-
-    /// Writing through a symlinked settings file must update its target, not replace the link;
-    /// a link whose target is gone is an error rather than something to overwrite.
-    fn real_path(&self) -> Result<PathBuf> {
-        match fs::symlink_metadata(&self.path) {
-            Ok(metadata) if metadata.is_symlink() => {
-                fs::canonicalize(&self.path).map_err(Error::io_at("following the link", &self.path))
-            }
-            _ => Ok(self.path.clone()),
         }
     }
 

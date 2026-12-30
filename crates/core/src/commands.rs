@@ -1,5 +1,5 @@
-//! `yeehaw-claude-<account>` terminal commands, one small file per account that starts the
-//! `yeehaw` binary.
+//! `yeehaw-claude-<account>` and `yeehaw-chatgpt-<account>` terminal commands, one small file per
+//! account that starts the `yeehaw` binary.
 
 #[cfg(windows)]
 #[path = "commands/batch.rs"]
@@ -8,20 +8,30 @@ mod link;
 #[path = "commands/symlink.rs"]
 mod link;
 
-use crate::{Environment, Error, Result, accounts::Account, fs_util};
+use crate::{Environment, Error, Result, Service, accounts::Account, fs_util};
 use std::{
     collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
 };
 
-pub const COMMAND_PREFIX: &str = "yeehaw-claude-";
+/// The account a terminal command such as `yeehaw-claude-ata` is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccountCommand<'n> {
+    pub service: Service,
+    /// The account's command name, such as `ata`.
+    pub account: &'n str,
+}
 
-/// The account command name in a program name such as `yeehaw-claude-ata`.
-pub fn account_command(program_name: &str) -> Option<&str> {
-    program_name
-        .strip_prefix(COMMAND_PREFIX)
-        .filter(|command| !command.is_empty())
+impl<'n> AccountCommand<'n> {
+    pub fn parse(program_name: &'n str) -> Option<Self> {
+        Service::ALL.into_iter().find_map(|service| {
+            program_name
+                .strip_prefix(service.command_prefix())
+                .filter(|account| !account.is_empty())
+                .map(|account| Self { service, account })
+        })
+    }
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -42,13 +52,24 @@ fn remove_all_in(bin_dir: &Path) -> Result<LinkReport> {
     if !bin_dir.is_dir() {
         return Ok(LinkReport::default());
     }
-    // With no accounts nothing is created, so the binary to start does not matter.
-    CommandLinks::new(bin_dir, Path::new("")).sync(&[])
+    let mut report = LinkReport::default();
+    for service in Service::ALL {
+        let links = CommandLinks {
+            service,
+            bin_dir,
+            // With no accounts nothing is created, so the binary to start does not matter.
+            executable: Path::new(""),
+        };
+        report.removed.extend(links.sync(&[])?.removed);
+    }
+    Ok(report)
 }
 
+/// The commands of one service's accounts.
 pub(crate) struct CommandLinks<'a> {
-    bin_dir: &'a Path,
-    executable: &'a Path,
+    pub service: Service,
+    pub bin_dir: &'a Path,
+    pub executable: &'a Path,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,21 +81,14 @@ enum LinkState {
     Foreign,
 }
 
-impl<'a> CommandLinks<'a> {
-    pub fn new(bin_dir: &'a Path, executable: &'a Path) -> Self {
-        Self {
-            bin_dir,
-            executable,
-        }
-    }
-
+impl CommandLinks<'_> {
     /// Makes the commands match the accounts: creates missing ones, repairs ones pointing to an
     /// old binary, and removes Yee-haw's own links whose account is gone.
     pub fn sync(&self, accounts: &[Account]) -> Result<LinkReport> {
         fs::create_dir_all(self.bin_dir).map_err(Error::io_at("creating folder", self.bin_dir))?;
         let wanted: BTreeSet<String> = accounts
             .iter()
-            .map(|account| format!("{COMMAND_PREFIX}{}", account.command))
+            .map(|account| format!("{}{}", self.service.command_prefix(), account.command))
             .collect();
         let mut report = LinkReport::default();
         for name in self.existing_command_names()? {
@@ -110,7 +124,7 @@ impl<'a> CommandLinks<'a> {
         for entry in entries {
             let entry = entry.map_err(Error::io_at("reading folder", self.bin_dir))?;
             if let Some(name) = entry.file_name().to_str().and_then(link::command_in)
-                && name.starts_with(COMMAND_PREFIX)
+                && name.starts_with(self.service.command_prefix())
             {
                 names.push(name.to_owned());
             }
@@ -128,10 +142,18 @@ impl<'a> CommandLinks<'a> {
     }
 }
 
-/// The file of an account command, for tests of whole operations.
+/// The file of a Claude account's command, for tests of whole operations.
 #[cfg(test)]
 pub(crate) fn command_file(bin_dir: &Path, command: &str) -> PathBuf {
-    bin_dir.join(link::file_name(&format!("{COMMAND_PREFIX}{command}")))
+    service_command_file(Service::Claude, bin_dir, command)
+}
+
+#[cfg(test)]
+pub(crate) fn service_command_file(service: Service, bin_dir: &Path, command: &str) -> PathBuf {
+    bin_dir.join(link::file_name(&format!(
+        "{}{command}",
+        service.command_prefix()
+    )))
 }
 
 #[cfg(test)]
@@ -158,7 +180,15 @@ mod tests {
         }
 
         fn links(&self) -> CommandLinks<'_> {
-            CommandLinks::new(&self.bin_dir, &self.executable)
+            self.links_of(Service::Claude)
+        }
+
+        fn links_of(&self, service: Service) -> CommandLinks<'_> {
+            CommandLinks {
+                service,
+                bin_dir: &self.bin_dir,
+                executable: &self.executable,
+            }
         }
 
         fn state(&self, name: &str) -> LinkState {
@@ -177,9 +207,19 @@ mod tests {
 
     #[test]
     fn program_name_selects_account_command() {
-        assert_eq!(account_command("yeehaw-claude-ata"), Some("ata"));
-        assert_eq!(account_command("yeehaw-claude-"), None);
-        assert_eq!(account_command("yeehaw"), None);
+        for (name, service) in [
+            ("yeehaw-claude-ata", Service::Claude),
+            ("yeehaw-chatgpt-ata", Service::ChatGpt),
+        ] {
+            let account = "ata";
+            assert_eq!(
+                AccountCommand::parse(name),
+                Some(AccountCommand { service, account })
+            );
+        }
+        for name in ["yeehaw-claude-", "yeehaw-chatgpt-", "yeehaw"] {
+            assert_eq!(AccountCommand::parse(name), None);
+        }
     }
 
     #[test]
@@ -220,9 +260,12 @@ mod tests {
     fn links_to_an_old_binary_are_repaired() {
         let fixture = Fixture::new();
         let accounts = accounts(&["ata"]);
-        CommandLinks::new(&fixture.bin_dir, Path::new("/old/place/yeehaw"))
-            .sync(&accounts)
-            .unwrap();
+        CommandLinks {
+            executable: Path::new("/old/place/yeehaw"),
+            ..fixture.links()
+        }
+        .sync(&accounts)
+        .unwrap();
         assert_eq!(fixture.state("yeehaw-claude-ata"), LinkState::Outdated);
 
         let report = fixture.links().sync(&accounts).unwrap();
@@ -239,13 +282,40 @@ mod tests {
             LinkReport::default()
         );
         fixture.links().sync(&accounts(&["ata", "ahmet"])).unwrap();
+        fixture
+            .links_of(Service::ChatGpt)
+            .sync(&accounts(&["work"]))
+            .unwrap();
         let foreign = command_file(&fixture.bin_dir, "old");
         fs::write(&foreign, "somebody else's\n").unwrap();
 
         let report = remove_all_in(&fixture.bin_dir).unwrap();
 
-        assert_eq!(report.removed, ["yeehaw-claude-ahmet", "yeehaw-claude-ata"]);
+        assert_eq!(
+            report.removed,
+            [
+                "yeehaw-claude-ahmet",
+                "yeehaw-claude-ata",
+                "yeehaw-chatgpt-work"
+            ]
+        );
         assert!(foreign.exists());
+    }
+
+    #[test]
+    fn each_service_only_looks_after_its_own_commands() {
+        let fixture = Fixture::new();
+        fixture.links().sync(&accounts(&["ata", "ahmet"])).unwrap();
+        let chatgpt = fixture.links_of(Service::ChatGpt);
+        chatgpt.sync(&accounts(&["ata"])).unwrap();
+
+        fixture.links().sync(&accounts(&["ata"])).unwrap();
+        assert_eq!(fixture.state("yeehaw-claude-ahmet"), LinkState::Missing);
+        assert_eq!(fixture.state("yeehaw-chatgpt-ata"), LinkState::Current);
+
+        chatgpt.sync(&accounts(&["work"])).unwrap();
+        assert_eq!(fixture.state("yeehaw-chatgpt-ata"), LinkState::Missing);
+        assert_eq!(fixture.state("yeehaw-claude-ata"), LinkState::Current);
     }
 
     #[test]
