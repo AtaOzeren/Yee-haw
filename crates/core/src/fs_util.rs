@@ -168,6 +168,18 @@ pub(crate) fn read_optional(path: &Path) -> Result<Option<String>> {
     }
 }
 
+/// What is in a folder; a missing folder is an empty one.
+pub(crate) fn folder_entries(folder: &Path) -> Result<Vec<PathBuf>> {
+    let entries = match fs::read_dir(folder) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries.map_err(Error::io_at("reading folder", folder))?,
+    };
+    entries
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<std::io::Result<_>>()
+        .map_err(Error::io_at("reading folder", folder))
+}
+
 pub(crate) fn remove_file_if_present(path: &Path) -> Result<()> {
     match fs::remove_file(path) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {

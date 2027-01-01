@@ -1,10 +1,14 @@
-use std::path::Path;
+use std::{path::Path, time::SystemTime};
 use yeehaw_core::{
-    AccountSummary, DesktopStart, ImportReport, Locations, Service, SwitchOutcome,
+    AccountSummary, DesktopStart, ImportReport, Locations, Service, SwitchOutcome, chats::Chat,
     commands::LinkReport,
 };
 
-pub fn describe(service: Service, outcome: &SwitchOutcome) -> String {
+/// How much of a chat's id is shown; enough to tell the chats of one computer apart.
+const SHORT_ID: usize = 8;
+
+/// `chat` is the title of the chat the desktop app was asked to open.
+pub fn describe(service: Service, outcome: &SwitchOutcome, chat: Option<&str>) -> String {
     let app = service.desktop_app();
     let (greeting, desktop) = match outcome {
         SwitchOutcome::Switched { to, desktop, .. } => {
@@ -16,19 +20,90 @@ pub fn describe(service: Service, outcome: &SwitchOutcome) -> String {
         ),
     };
     match desktop {
-        DesktopStart::Started => format!("{greeting}. {app} is starting."),
+        DesktopStart::Started => match chat {
+            None => format!("{greeting}. {app} is starting."),
+            Some(title) => format!("{greeting}. {app} is opening “{title}”."),
+        },
         DesktopStart::Failed(error) => {
-            format!("{greeting}, but {app} did not start ({error}); open it yourself.")
+            let remedy = match chat {
+                None => "open it yourself",
+                Some(_) => "open it yourself and send the chat again",
+            };
+            format!("{greeting}, but {app} did not start ({error}); {remedy}.")
         }
         DesktopStart::NotInstalled => format!("{greeting}."),
     }
 }
 
-/// Text for the notification that ends a switch nobody watches in a terminal.
-pub fn notification(service: Service, outcome: &anyhow::Result<SwitchOutcome>) -> String {
-    match outcome {
-        Ok(outcome) => describe(service, outcome),
-        Err(error) => format!("Switch failed: {error}"),
+/// The first `limit` chats, one per line, with the start of the id that `yeehaw send` takes.
+pub fn chats(chats: &[Chat], limit: usize) {
+    if chats.is_empty() {
+        println!("No chats on this computer yet.");
+        return;
+    }
+    let now = SystemTime::now();
+    let lines: Vec<[String; 4]> = chats
+        .iter()
+        .take(limit)
+        .map(|chat| {
+            [
+                chat.id.to_string().chars().take(SHORT_ID).collect(),
+                age(now, chat.last_active),
+                listed_by(chat),
+                folder_name(chat),
+            ]
+        })
+        .collect();
+    let width = |column: usize| {
+        let widths = lines.iter().map(|line| line[column].chars().count());
+        widths.max().unwrap_or(0)
+    };
+    let (age_width, accounts_width, folder_width) = (width(1), width(2), width(3));
+    for ([id, age, accounts, folder], chat) in lines.iter().zip(chats) {
+        println!(
+            "{id}  {age:>age_width$}  {accounts:<accounts_width$}  {folder:<folder_width$}  {}",
+            chat.title
+        );
+    }
+    let hidden = chats.len().saturating_sub(limit);
+    if hidden > 0 {
+        println!("{hidden} older chats: yeehaw chats --all");
+    }
+}
+
+fn listed_by(chat: &Chat) -> String {
+    let names: Vec<&str> = chat
+        .listed_by
+        .iter()
+        .map(|account| account.name.as_str())
+        .collect();
+    if names.is_empty() {
+        "-".to_owned()
+    } else {
+        names.join(", ")
+    }
+}
+
+fn folder_name(chat: &Chat) -> String {
+    let name = chat.folder.as_deref().and_then(Path::file_name);
+    name.map_or_else(
+        || "-".to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+/// How long ago, in the largest unit that fits; a clock that was set back counts as now.
+fn age(now: SystemTime, then: SystemTime) -> String {
+    const MINUTE: u64 = 60;
+    const HOUR: u64 = 60 * MINUTE;
+    const DAY: u64 = 24 * HOUR;
+
+    let seconds = now.duration_since(then).unwrap_or_default().as_secs();
+    match seconds {
+        0..MINUTE => "now".to_owned(),
+        MINUTE..HOUR => format!("{}m ago", seconds / MINUTE),
+        HOUR..DAY => format!("{}h ago", seconds / HOUR),
+        _ => format!("{}d ago", seconds / DAY),
     }
 }
 
@@ -137,6 +212,7 @@ fn is_same_folder(first: &Path, second: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
     use yeehaw_core::accounts::{Account, AccountRequest, DisplayName, Registry};
 
     fn work() -> Account {
@@ -151,7 +227,7 @@ mod tests {
             to: work(),
             desktop,
         };
-        let describe = |desktop| describe(Service::ChatGpt, &switched(desktop));
+        let describe = |desktop| describe(Service::ChatGpt, &switched(desktop), None);
         assert_eq!(
             describe(DesktopStart::Started),
             "🤠 Ridin' as work now. ChatGPT is starting."
@@ -173,9 +249,46 @@ mod tests {
             desktop: DesktopStart::Started,
         };
         assert_eq!(
-            describe(Service::Claude, &outcome),
+            describe(Service::Claude, &outcome, None),
             "work is already in the saddle. Claude Desktop is starting."
         );
+    }
+
+    #[test]
+    fn a_sent_chat_is_named() {
+        let describe = |desktop| {
+            let outcome = SwitchOutcome::Switched {
+                from: work(),
+                to: work(),
+                desktop,
+            };
+            describe(Service::Claude, &outcome, Some("Fix the login"))
+        };
+        assert_eq!(
+            describe(DesktopStart::Started),
+            "🤠 Ridin' as work now. Claude Desktop is opening “Fix the login”."
+        );
+        assert!(
+            describe(DesktopStart::Failed("no screen".to_owned()))
+                .ends_with("(no screen); open it yourself and send the chat again.")
+        );
+    }
+
+    #[test]
+    fn ages_change_units_at_their_boundaries() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        for (seconds, expected) in [
+            (0, "now"),
+            (59, "now"),
+            (60, "1m ago"),
+            (3_599, "59m ago"),
+            (3_600, "1h ago"),
+            (86_399, "23h ago"),
+            (86_400, "1d ago"),
+        ] {
+            assert_eq!(age(now, now - Duration::from_secs(seconds)), expected);
+        }
+        assert_eq!(age(now, now + Duration::from_secs(90)), "now");
     }
 
     #[cfg(windows)]

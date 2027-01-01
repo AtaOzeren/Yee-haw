@@ -23,7 +23,7 @@ mod process_table;
 pub use native::DesktopProgram;
 pub(crate) use native::find_desktop;
 
-use crate::{Locations, Result};
+use crate::{Error, Locations, Result, chats::ChatId};
 use std::path::Path;
 
 /// A password item in the system's secret store: the Keychain on macOS, the Credential Manager on
@@ -49,6 +49,14 @@ pub trait DesktopApp {
     /// Asks the app to quit and returns once none of its processes are left.
     fn quit(&self) -> Result<()>;
     fn launch(&self) -> Result<()>;
+    /// Whether [`DesktopApp::open_link`] works, so that is known before anything changes.
+    fn can_open_links(&self) -> bool {
+        false
+    }
+    /// Starts the app if needed and has it open one of its own links.
+    fn open_link(&self, _link: &str) -> Result<()> {
+        Err(Error::ChatLinksNotSupported)
+    }
 }
 
 pub trait Processes {
@@ -68,12 +76,28 @@ pub trait Recycler {
     fn recycle(&self, folder: &Path) -> Result<()>;
 }
 
+/// A Claude Code chat on its way to Codex.
+#[derive(Debug, Clone, Copy)]
+pub struct ChatToImport<'a> {
+    pub transcript: &'a Path,
+    /// The folder the chat works in.
+    pub folder: &'a Path,
+    pub title: &'a str,
+}
+
+pub trait ChatImporter {
+    /// The thread the chat is in Codex.
+    fn import(&self, chat: &ChatToImport) -> Result<ChatId>;
+}
+
 /// The operating system as one service's accounts need it.
 pub struct System {
     pub secrets: Box<dyn SecretStore>,
     /// `None` where the desktop app is not installed.
     pub desktop: Option<Box<dyn DesktopApp>>,
     pub processes: Box<dyn Processes>,
+    /// `None` for Claude, and where the ChatGPT app has no Codex that Yee-haw knows of.
+    pub importer: Option<Box<dyn ChatImporter>>,
     /// `None` where [`Locations::trash_dir`] is the system's trash itself, as on macOS.
     pub recycler: Option<Box<dyn Recycler>>,
 }

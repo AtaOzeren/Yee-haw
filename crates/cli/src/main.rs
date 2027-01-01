@@ -4,11 +4,13 @@ mod prompts;
 
 use anyhow::{Result, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use handoff::Handover;
 use std::{path::Path, process::ExitCode};
 use yeehaw_core::{
-    AccountManager, Destination, Environment, Error, Locations, RemovedData, Service,
-    SessionPolicy, SetupState, SwitchOutcome, SwitchRequest,
+    AccountManager, ChatDelivery, Destination, Environment, Error, Locations, RemovedData, Service,
+    SessionPolicy, SetupState, SwitchRequest,
     accounts::{AccountRequest, CommandName, DisplayName},
+    chats::{self, Chat},
     commands::{self, AccountCommand},
     platform::System,
 };
@@ -19,6 +21,13 @@ const TRASH: &str = if cfg!(windows) {
 } else {
     "Trash"
 };
+
+/// What Codex does not take over from a Claude Code chat.
+const LEFT_BEHIND: &str =
+    "ChatGPT gets a copy: long outputs are cut, and images and Claude's thinking stay behind.";
+
+/// How many chats `yeehaw chats` shows without `--all`.
+const LATEST_CHATS: usize = 20;
 
 /// Switch Claude Desktop and Claude Code, or ChatGPT and Codex, between accounts.
 #[derive(Parser)]
@@ -99,6 +108,21 @@ enum Command {
         #[arg(long, short)]
         yes: bool,
     },
+    /// Show the Claude Code chats on this computer, the one used last first
+    Chats {
+        /// Show every chat instead of the latest ones
+        #[arg(long, short)]
+        all: bool,
+    },
+    /// Switch to an account and continue a Claude Code chat there; a ChatGPT account gets a copy
+    Send {
+        /// The chat's title, or the start of its id as `yeehaw chats` shows it
+        chat: String,
+        /// Account name or command name
+        account: String,
+        #[command(flatten)]
+        options: SwitchOptions,
+    },
     /// Check the setup and repair the yeehaw-<service>-<account> commands
     Doctor,
     /// Used by the uninstaller: removes the yeehaw-<service>-<account> commands
@@ -154,6 +178,7 @@ fn run() -> Result<()> {
             &SwitchCommand {
                 destination: Destination::Command(account.to_owned()),
                 options: shortcut.options,
+                chat: None,
             },
         );
     }
@@ -164,21 +189,30 @@ fn run() -> Result<()> {
     let chosen = chosen.map(Service::from);
     let service = chosen.unwrap_or(Service::Claude);
     match command {
-        Command::Switch { account, options } => {
-            let destination = match account {
-                None => Destination::Previous,
-                // A detached switch is always started with the target's command name.
-                Some(command) if options.detached => Destination::Command(command),
-                Some(query) => Destination::Account(query),
-            };
-            switch(
-                &account_manager(service)?,
-                &SwitchCommand {
-                    destination,
-                    options,
-                },
-            )
-        }
+        Command::Switch { account, options } => switch(
+            &account_manager(service)?,
+            &SwitchCommand {
+                destination: account.map_or(Destination::Previous, |account| {
+                    destination(account, options)
+                }),
+                options,
+                chat: None,
+            },
+        ),
+        Command::Chats { all } => chats(&account_manager(service)?, all),
+        Command::Send {
+            chat,
+            account,
+            options,
+        } => send(
+            &account_manager(service)?,
+            &chat,
+            SwitchCommand {
+                destination: destination(account, options),
+                options,
+                chat: None,
+            },
+        ),
         Command::List => list(chosen),
         Command::Status => status(&account_manager(service)?),
         Command::Init { name, command } => init(
@@ -250,31 +284,81 @@ fn ensure_ready(manager: &AccountManager) -> Result<()> {
 struct SwitchCommand {
     destination: Destination,
     options: SwitchOptions,
+    /// Opened in the desktop app after the switch.
+    chat: Option<Chat>,
+}
+
+/// A detached switch is always started with the target's command name.
+fn destination(account: String, options: SwitchOptions) -> Destination {
+    if options.detached {
+        Destination::Command(account)
+    } else {
+        Destination::Account(account)
+    }
+}
+
+fn send(manager: &AccountManager, chat: &str, command: SwitchCommand) -> Result<()> {
+    ensure_ready(manager)?;
+    let chats = claude_code_chats()?;
+    let chat = chats::find(&chats, chat)?.clone();
+    manager.check_can_send(&chat, &command.destination)?;
+    if manager.service() == Service::ChatGpt {
+        println!("{LEFT_BEHIND}");
+    }
+    switch(
+        manager,
+        &SwitchCommand {
+            chat: Some(chat),
+            ..command
+        },
+    )
+}
+
+/// The chats there are to send, whichever service they are sent to.
+fn claude_code_chats() -> Result<Vec<Chat>> {
+    let claude = account_manager(Service::Claude)?;
+    ensure_ready(&claude)?;
+    Ok(claude.chats()?)
+}
+
+fn chats(manager: &AccountManager, all: bool) -> Result<()> {
+    ensure_ready(manager)?;
+    let chats = manager.chats()?;
+    output::chats(&chats, if all { chats.len() } else { LATEST_CHATS });
+    Ok(())
 }
 
 fn switch(manager: &AccountManager, command: &SwitchCommand) -> Result<()> {
     if command.options.detached {
         handoff::wait_until_detached(manager);
-        let outcome = switch_here(
-            manager,
-            &SwitchRequest {
-                destination: command.destination.clone(),
-                running_sessions: SessionPolicy::Allow,
-            },
+        let outcome = switch_here(manager, command, SessionPolicy::Allow);
+        handoff::notify(
+            &outcome
+                .as_ref()
+                .map_or_else(|error| format!("Switch failed: {error}"), ToOwned::to_owned),
         );
-        handoff::notify(&output::notification(manager.service(), &outcome));
         return outcome.map(|_| ());
     }
     ensure_ready(manager)?;
     let target = manager.resolve(&command.destination)?;
+    let leaves_app_running = target.id == manager.active_account()?.id;
     let policy = if command.options.yes {
         SessionPolicy::Allow
+    } else if leaves_app_running {
+        // No login changes, so there is nothing to ask about.
+        SessionPolicy::Refuse
     } else {
         prompts::session_policy(manager)?
     };
-    let leaves_app_running = target.id == manager.active_account()?.id;
     if !leaves_app_running && manager.started_by_desktop()? {
-        handoff::spawn_switch(manager.locations(), &target)?;
+        let chat = command.chat.as_ref().map(|chat| chat.id);
+        handoff::spawn(
+            manager.locations(),
+            &Handover {
+                target: &target,
+                chat,
+            },
+        )?;
         println!(
             "{app} will restart as {}. The switch runs outside {app}, so quitting it does not stop the switch; log: {}",
             target.name,
@@ -283,20 +367,30 @@ fn switch(manager: &AccountManager, command: &SwitchCommand) -> Result<()> {
         );
         return Ok(());
     }
-    switch_here(
-        manager,
-        &SwitchRequest {
-            destination: command.destination.clone(),
-            running_sessions: policy,
-        },
-    )
-    .map(|_| ())
+    switch_here(manager, command, policy).map(|_| ())
 }
 
-fn switch_here(manager: &AccountManager, request: &SwitchRequest) -> Result<SwitchOutcome> {
-    let outcome = manager.switch(request)?;
-    println!("{}", output::describe(manager.service(), &outcome));
-    Ok(outcome)
+/// Says how it went in the terminal, and returns the same words.
+fn switch_here(
+    manager: &AccountManager,
+    command: &SwitchCommand,
+    running_sessions: SessionPolicy,
+) -> Result<String> {
+    let ride = SwitchRequest {
+        destination: command.destination.clone(),
+        running_sessions,
+    };
+    let outcome = match &command.chat {
+        None => manager.switch(&ride)?,
+        Some(chat) => manager.send_chat(&ChatDelivery {
+            chat: chat.clone(),
+            ride,
+        })?,
+    };
+    let title = command.chat.as_ref().map(|chat| chat.title.as_str());
+    let description = output::describe(manager.service(), &outcome, title);
+    println!("{description}");
+    Ok(description)
 }
 
 /// The accounts of one service, or of every service that has any.
@@ -531,5 +625,39 @@ mod tests {
             let words: Vec<&str> = line.split(' ').collect();
             assert_eq!(service_of(&words).unwrap_or(Service::Claude), service);
         }
+    }
+
+    #[test]
+    fn a_chat_is_sent_with_the_options_of_a_switch() {
+        let cli = Cli::parse_from(["yeehaw", "send", "Fix the login", "Side Project", "--yes"]);
+        let Command::Send {
+            chat,
+            account,
+            options,
+        } = cli.command
+        else {
+            panic!("not the send command");
+        };
+        assert_eq!(
+            (chat.as_str(), account.as_str()),
+            ("Fix the login", "Side Project")
+        );
+        assert!(options.yes && !options.detached);
+        assert_eq!(
+            destination(account, options),
+            Destination::Account("Side Project".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_detached_switch_goes_by_the_command_name() {
+        let options = SwitchOptions {
+            yes: true,
+            detached: true,
+        };
+        assert_eq!(
+            destination("work".to_owned(), options),
+            Destination::Command("work".to_owned())
+        );
     }
 }

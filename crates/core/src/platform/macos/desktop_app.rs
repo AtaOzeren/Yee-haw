@@ -47,6 +47,22 @@ impl MacApp {
             thread::sleep(QUIT_POLL);
         }
     }
+
+    /// Naming the app keeps another one that claims the same links out of it.
+    fn open(&self, link: Option<&str>) -> Result<()> {
+        self.wait_for_updater()?;
+        let app = self.processes.service().desktop_app();
+        let output = Command::new("/usr/bin/open")
+            .args(["-b", self.program.bundle_id])
+            .args(link)
+            .output()
+            .map_err(Error::io(format!("starting {app}")))?;
+        if output.status.success() {
+            Ok(())
+        } else {
+            Err(tool_failure("open", &output))
+        }
+    }
 }
 
 impl DesktopApp for MacApp {
@@ -77,16 +93,14 @@ impl DesktopApp for MacApp {
     }
 
     fn launch(&self) -> Result<()> {
-        self.wait_for_updater()?;
-        let app = self.processes.service().desktop_app();
-        let output = Command::new("/usr/bin/open")
-            .args(["-b", self.program.bundle_id])
-            .output()
-            .map_err(Error::io(format!("starting {app}")))?;
-        if output.status.success() {
-            Ok(())
-        } else {
-            Err(tool_failure("open", &output))
-        }
+        self.open(None)
+    }
+
+    fn can_open_links(&self) -> bool {
+        true
+    }
+
+    fn open_link(&self, link: &str) -> Result<()> {
+        self.open(Some(link))
     }
 }

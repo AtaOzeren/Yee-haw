@@ -20,23 +20,41 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use yeehaw_core::{AccountManager, Locations, accounts::Account};
+use yeehaw_core::{AccountManager, Locations, accounts::Account, chats::ChatId};
 
 const DETACH_TIMEOUT: Duration = Duration::from_secs(5);
 const DETACH_POLL: Duration = Duration::from_millis(25);
 
-/// Starts `yeehaw switch <account> --yes --detached` on its own, writing to the switch log.
-/// Confirmation questions must be answered before this point.
-pub fn spawn_switch(locations: &Locations, target: &Account) -> Result<()> {
-    spawn(locations, target.command.as_str()).map(drop)
+/// What is left to do outside the app.
+pub struct Handover<'a> {
+    pub target: &'a Account,
+    /// The chat to open after the switch.
+    pub chat: Option<ChatId>,
 }
 
-fn spawn(locations: &Locations, account: &str) -> Result<Child> {
+impl Handover<'_> {
+    /// `switch <account>` or `send <chat> <account>`.
+    fn arguments(&self) -> Vec<String> {
+        let account = self.target.command.to_string();
+        match self.chat {
+            None => vec!["switch".to_owned(), account],
+            Some(chat) => vec!["send".to_owned(), chat.to_string(), account],
+        }
+    }
+}
+
+/// Starts `yeehaw` again on its own, with `--yes --detached`, writing to the switch log.
+/// Confirmation questions must be answered before this point.
+pub fn spawn(locations: &Locations, handover: &Handover) -> Result<()> {
+    spawn_child(locations, handover).map(drop)
+}
+
+fn spawn_child(locations: &Locations, handover: &Handover) -> Result<Child> {
     let log_path = locations.switch_log();
     let log = File::create(&log_path)
         .with_context(|| format!("could not create {}", log_path.display()))?;
     let errors = log.try_clone()?;
-    detached_switch(locations, account)
+    detached_switch(locations, handover)
         .stdin(Stdio::null())
         .stdout(log)
         .stderr(errors)
@@ -44,10 +62,10 @@ fn spawn(locations: &Locations, account: &str) -> Result<Child> {
         .context("could not start the switch outside the app")
 }
 
-fn detached_switch(locations: &Locations, account: &str) -> Command {
+fn detached_switch(locations: &Locations, handover: &Handover) -> Command {
     let mut command = system::detached(&locations.executable);
     command
-        .args(["switch", account])
+        .args(handover.arguments())
         .args(["--service", locations.service.id()])
         .args(["--yes", "--detached"]);
     command
@@ -87,7 +105,15 @@ pub fn unix_echoing_program(folder: &std::path::Path) -> std::path::PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use yeehaw_core::{Environment, Service};
+    use yeehaw_core::{
+        Environment, Service,
+        accounts::{AccountRequest, DisplayName, Registry},
+    };
+
+    fn account(name: &str) -> Account {
+        let request = AccountRequest::named(DisplayName::parse(name).unwrap());
+        Registry::new(request).active().clone()
+    }
 
     fn locations_in(folder: &std::path::Path, executable: std::path::PathBuf) -> Locations {
         let environment = Environment {
@@ -103,20 +129,25 @@ mod tests {
     fn the_handed_over_switch_keeps_its_service() {
         let folder = tempfile::tempdir().unwrap();
         let locations = locations_in(folder.path(), folder.path().join("yeehaw"));
-        let command = detached_switch(&locations, "work");
-        let arguments: Vec<_> = command.get_args().collect();
+        let target = account("work");
+        let arguments_with = |chat| {
+            let handover = Handover {
+                target: &target,
+                chat,
+            };
+            let command = detached_switch(&locations, &handover);
+            let words: Vec<_> = command
+                .get_args()
+                .map(|word| word.to_str().unwrap())
+                .collect();
+            words.join(" ")
+        };
+        let options = "--service chatgpt --yes --detached";
+        assert!(arguments_with(None).ends_with(&format!("switch work {options}")));
+        let chat = "5cf255c5-b3e4-4c0f-b9e2-61464d45338c";
         assert!(
-            arguments.ends_with(
-                &[
-                    "switch",
-                    "work",
-                    "--service",
-                    "chatgpt",
-                    "--yes",
-                    "--detached"
-                ]
-                .map(std::ffi::OsStr::new)
-            )
+            arguments_with(Some(chat.parse().unwrap()))
+                .ends_with(&format!("send {chat} work {options}"))
         );
     }
 
@@ -129,7 +160,12 @@ mod tests {
         let locations = locations_in(folder.path(), system::echoing_program(folder.path()));
         std::fs::write(locations.switch_log(), "an older switch").unwrap();
 
-        assert!(spawn(&locations, "ata").unwrap().wait().unwrap().success());
+        let handover = Handover {
+            target: &account("ata"),
+            chat: None,
+        };
+        let mut child = spawn_child(&locations, &handover).unwrap();
+        assert!(child.wait().unwrap().success());
 
         // On Linux the process that was started ends before the one it leaves behind.
         let deadline = Instant::now() + PATIENCE;

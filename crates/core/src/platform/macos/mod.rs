@@ -2,8 +2,8 @@ mod desktop_app;
 mod keychain;
 mod processes;
 
-use super::{DesktopApp, System};
-use crate::{Environment, Locations, Result, Service, locations::Desktop};
+use super::{ChatImporter, DesktopApp, System};
+use crate::{Environment, Locations, Result, Service, codex::CodexImporter, locations::Desktop};
 use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -19,6 +19,9 @@ const CHATGPT: AppBundle = AppBundle {
     id: "com.openai.codex",
     names: &["ChatGPT.app", "Codex.app"],
 };
+
+/// Codex inside the ChatGPT app.
+const CODEX_PROGRAM: &str = "Contents/Resources/codex-cli/bin/codex";
 
 struct AppBundle {
     id: &'static str,
@@ -124,8 +127,23 @@ pub(super) fn system(locations: &Locations) -> System {
             Box::new(desktop_app::MacApp::new(program, processes.clone())) as Box<dyn DesktopApp>
         }),
         processes: Box::new(processes),
+        importer: importer(locations),
         recycler: None,
     }
+}
+
+fn importer(locations: &Locations) -> Option<Box<dyn ChatImporter>> {
+    if locations.service != Service::ChatGpt {
+        return None;
+    }
+    let app_dir = &locations.desktop_program.as_ref()?.app_dir;
+    let program = app_dir.join(CODEX_PROGRAM);
+    program.is_file().then(|| {
+        Box::new(CodexImporter {
+            program,
+            codex_home: locations.codex_home.clone(),
+        }) as Box<dyn ChatImporter>
+    })
 }
 
 fn tool_failure(tool: &str, output: &std::process::Output) -> crate::Error {

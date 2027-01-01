@@ -87,6 +87,7 @@ pub(super) fn system(locations: &Locations) -> System {
             Box::new(desktop_app::LinuxApp::new(program, processes.clone())) as Box<dyn DesktopApp>
         }),
         processes: Box::new(processes),
+        importer: None,
         recycler: Some(Box::new(trash::DesktopTrash)),
     }
 }
