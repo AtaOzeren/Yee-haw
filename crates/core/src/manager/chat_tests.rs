@@ -628,15 +628,40 @@ mod to_chatgpt {
         assert_eq!(names(&chats[0]), ["Ahmet", "Ata"]);
     }
 
-    #[test]
-    fn a_chat_of_codex_stays_where_it_is() {
-        let saloon = Saloon::new();
-        let chat = Chat {
+    fn codex_chat() -> Chat {
+        Chat {
             home: Service::ChatGpt,
-            ..chat_of(CHAT)
-        };
-        let error = saloon.send(chat, "ahmet").unwrap_err();
-        assert!(matches!(error, Error::CodexChatToChatGpt));
+            folder: None,
+            ..chat_of(THREAD)
+        }
+    }
+
+    #[test]
+    fn a_chat_of_codex_only_opens_with_the_other_account() {
+        let saloon = Saloon::with(FakeCodex::listing(vec![CodexThread {
+            id: THREAD.parse().unwrap(),
+            title: "Login".to_owned(),
+            folder: PathBuf::from("/work"),
+            last_active: SystemTime::UNIX_EPOCH,
+        }]));
+        saloon.send(codex_chat(), "ahmet").unwrap();
+        assert_eq!(saloon.codex.imported(), []);
+        assert_eq!(saloon.new_calls(), ["quit", "open link"]);
+        assert_eq!(
+            saloon.fake.desktop.links(),
+            [format!("codex://threads/{THREAD}")]
+        );
+        assert_eq!(
+            saloon.manager.active_account().unwrap().name.as_str(),
+            "Ahmet"
+        );
+    }
+
+    #[test]
+    fn a_chat_codex_no_longer_has_switches_nothing() {
+        let saloon = Saloon::new();
+        let error = saloon.send(codex_chat(), "ahmet").unwrap_err();
+        assert!(matches!(error, Error::UnknownChat(_)));
         saloon.assert_untouched();
     }
 }

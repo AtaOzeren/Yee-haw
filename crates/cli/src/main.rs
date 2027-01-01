@@ -295,7 +295,7 @@ fn destination(account: String, options: SwitchOptions) -> Destination {
 
 fn send(manager: &AccountManager, chat: &str, command: SwitchCommand) -> Result<()> {
     ensure_ready(manager)?;
-    let chat = find_chat(chat, manager.service())?;
+    let chat = find_chat(chat)?;
     manager.check_can_send(&chat, &command.destination)?;
     if chat.home != manager.service() {
         println!(
@@ -315,11 +315,11 @@ fn send(manager: &AccountManager, chat: &str, command: SwitchCommand) -> Result<
 
 /// A chat of Claude Code, or else one of Codex: a copy in Codex has the same title, and the
 /// original is meant then.
-fn find_chat(query: &str, receiver: Service) -> Result<Chat> {
+fn find_chat(query: &str) -> Result<Chat> {
     let claude = account_manager(Service::Claude)?;
     ensure_ready(&claude)?;
     match chats::find(&claude.chats()?, query) {
-        Err(Error::UnknownChat(_)) if receiver == Service::Claude => {}
+        Err(Error::UnknownChat(_)) => {}
         found => return Ok(found?.clone()),
     }
     let codex_chats = match account_manager(Service::ChatGpt).and_then(|chatgpt| chatgpt.chats()) {

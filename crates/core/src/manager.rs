@@ -413,7 +413,8 @@ impl AccountManager {
 
     /// Switches to an account and opens a chat there. Between Claude accounts it stays the same
     /// chat, and the accounts it was listed by before keep it in their lists. The other service
-    /// gets a copy: ChatGPT one that further deliveries add to, Claude a new one every time.
+    /// gets a copy: ChatGPT one that further deliveries add to, Claude a new one every time. ChatGPT
+    /// accounts share their chats, so between them only the account changes.
     pub fn send_chat(&self, delivery: &ChatDelivery) -> Result<SwitchOutcome> {
         let _lock = self.lock()?;
         let chat = &delivery.chat;
@@ -426,7 +427,8 @@ impl AccountManager {
                 (Service::ChatGpt, Service::Claude) => {
                     draft.insert(self.convert_chat(chat)?).id.claude_link()
                 }
-                (Service::ChatGpt, Service::ChatGpt) => return Err(Error::CodexChatToChatGpt),
+                // All ChatGPT accounts share the chats of Codex.
+                (Service::ChatGpt, Service::ChatGpt) => self.check_has_thread(chat)?.codex_link(),
             };
             Ok(Opening::Link(link))
         })?;
@@ -434,6 +436,14 @@ impl AccountManager {
             draft.keep();
         }
         Ok(outcome)
+    }
+
+    fn check_has_thread(&self, chat: &Chat) -> Result<ChatId> {
+        let threads = self.codex()?.threads()?;
+        let found = threads.iter().find(|thread| thread.id == chat.id);
+        found
+            .map(|thread| thread.id)
+            .ok_or_else(|| Error::UnknownChat(chat.id.to_string()))
     }
 
     fn import_chat(&self, chat: &Chat) -> Result<ChatId> {
@@ -486,7 +496,7 @@ impl AccountManager {
         }
         match (chat.home, self.service()) {
             (Service::Claude, Service::Claude) => return Ok(()),
-            (Service::ChatGpt, Service::ChatGpt) => return Err(Error::CodexChatToChatGpt),
+            (Service::ChatGpt, Service::ChatGpt) => return self.codex()?.check_found(),
             _ => {}
         }
         self.codex()?.check_found()?;

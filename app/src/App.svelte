@@ -9,6 +9,7 @@
     type Account,
     type AccountKey,
     type Board,
+    type Chat,
     type ColorName,
     type IconName,
     type RideTrouble,
@@ -17,12 +18,15 @@
   import ConfirmQuit from "./lib/ConfirmQuit.svelte";
   import ConfirmSwitch from "./lib/ConfirmSwitch.svelte";
   import EditAccount from "./lib/EditAccount.svelte";
+  import { ridersOf } from "./lib/express";
   import Footer from "./lib/Footer.svelte";
   import { boardIn, boardOut, liftOut, tossIn } from "./lib/motion";
   import FreshSetup from "./lib/FreshSetup.svelte";
   import ImportSetup from "./lib/ImportSetup.svelte";
   import NewRiderDialog from "./lib/NewRiderDialog.svelte";
-  import { drawsTitleBar } from "./lib/platform";
+  import type { Page } from "./lib/pages";
+  import { drawsTitleBar, sendsChats } from "./lib/platform";
+  import PonyExpress from "./lib/PonyExpress.svelte";
   import PosterBoard from "./lib/PosterBoard.svelte";
   import { lastTab, rememberTab, tabsOf, wordsOf, type ServiceName } from "./lib/services";
   import ServiceNotice from "./lib/ServiceNotice.svelte";
@@ -55,7 +59,9 @@
     icon: IconName;
     color: ColorName;
   } | null>(null);
-  let showingAbout = $state(false);
+  let page = $state<Page>("board");
+  /** The account whose chats the Pony Express shows; null for one in use. */
+  let sender = $state<AccountKey | null>(null);
   /** The service a new account is being named for. */
   let addingRider = $state<ServiceName | null>(null);
   /** The account picked on the board, waiting for "Ride". */
@@ -105,13 +111,13 @@
 
   function openTab(chosen: ServiceName): void {
     chosenTab = chosen;
-    showingAbout = false;
+    page = "board";
     rememberTab(localStorage, chosen);
   }
 
-  /** The new rider dialog opens over the board, so the About page makes way for it. */
+  /** The new rider dialog opens over the board, so other pages make way for it. */
   function addRiderFromAnywhere(): void {
-    showingAbout = false;
+    page = "board";
     addingRider = service;
   }
 
@@ -146,6 +152,29 @@
         }
       },
     };
+  }
+
+  function openExpress(): void {
+    const active = ridersOf(board).filter(({ account }) => account.active);
+    const rider = active.find((each) => each.service === service) ?? active[0];
+    sender = rider ? { service: rider.service, command: rider.account.command } : null;
+    page = "express";
+  }
+
+  function sendChat(from: ServiceName, chat: Chat, to: AccountKey, account: Account): void {
+    void perform({
+      service: to.service,
+      label: `Riding to ${account.name} with the mail…`,
+      request: async (sessions) => {
+        const result = await api.sendChat(chat.id, from, to, sessions);
+        openTab(to.service);
+        if (!account.active) stamped = to;
+        if (result.relaunchError) {
+          const problem = notRelaunched(to.service, result.account, result.relaunchError);
+          failure = `${problem} Then send the chat again.`;
+        }
+      },
+    });
   }
 
   function notRelaunched(owner: ServiceName, account: string, error: string): string {
@@ -201,8 +230,8 @@
     else if (confirmingSwitch) confirmingSwitch = null;
     else if (confirmingQuit) confirmingQuit = false;
     else if (addingRider) addingRider = null;
-    else if (showingAbout) showingAbout = false;
     else if (refused) refused = null;
+    else page = "board";
   }
 
   function onShownOrChanged(): void {
@@ -234,11 +263,21 @@
   {/if}
 
   <div class="board-area">
-    {#if showingAbout}
+    {#if page === "about"}
       <div class="view" in:tossIn out:liftOut>
         <AboutPage
-          onclose={() => (showingAbout = false)}
+          onclose={() => (page = "board")}
           onfailure={(message) => (failure = message)}
+        />
+      </div>
+    {:else if page === "express" && board}
+      <div class="view" in:tossIn out:liftOut>
+        <PonyExpress
+          {board}
+          bind:sender
+          disabled={busy !== null}
+          onsend={sendChat}
+          onclose={() => (page = "board")}
         />
       </div>
     {:else}
@@ -305,8 +344,9 @@
   <Footer
     onnewrider={takesRiders ? addRiderFromAnywhere : null}
     disabled={busy !== null}
-    aboutShown={showingAbout}
-    onabout={() => (showingAbout = true)}
+    {page}
+    onexpress={sendsChats && ridersOf(board).length > 0 ? openExpress : null}
+    onabout={() => (page = "about")}
     onquit={() => (confirmingQuit = true)}
   />
 

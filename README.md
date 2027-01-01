@@ -157,8 +157,12 @@ yeehaw add Work --service chatgpt
 
 ### Continue a chat with another account
 
-On a Mac, a Claude Code chat can come along to another Claude account. `yeehaw chats` shows the
-chats with the accounts that list them; name one by its title or the start of its id:
+On a Mac, a chat can come along to another account. Click **Pony Express** at the bottom of the window
+and drag the chat onto the poster of the account that goes on with it. **See chats** on a poster opens
+the chats of that account, without switching to it.
+
+In the terminal, `yeehaw chats` shows the chats of Claude Code with the accounts that list them. Name
+one by its title or the start of its id:
 
 ```bash
 yeehaw send "Fix the login" work
@@ -191,7 +195,8 @@ yeehaw send "Fix the login" work
 
 Claude gets a new copy every time. Images, thinking and the middle of long outputs stay behind, and a
 very long chat loses its oldest part. When a chat of Claude Code has the same title, that one is sent;
-use the id for the one of Codex.
+use the id for the one of Codex. ChatGPT accounts
+share the chats of Codex, so between them only the account changes.
 
 ## Where the accounts are kept
 

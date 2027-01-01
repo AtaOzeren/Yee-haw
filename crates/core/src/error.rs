@@ -50,8 +50,6 @@ pub enum Error {
     UnknownChat(String),
     #[error("{count} chats match '{query}'; use more of the chat's id")]
     AmbiguousChat { query: String, count: usize },
-    #[error("sending a chat of Codex to a ChatGPT account is not supported yet")]
-    CodexChatToChatGpt,
     #[error("sending chats is only possible on macOS so far")]
     ChatLinksNotSupported,
     #[error(

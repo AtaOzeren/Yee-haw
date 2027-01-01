@@ -2,19 +2,23 @@
   import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
   import { onMount } from "svelte";
 
+  import type { Page } from "./pages";
+
   interface Props {
     /** Opens the new rider dialog; null while there is no board of accounts to add one to. */
     onnewrider: (() => void) | null;
+    /** Opens the Pony Express page; null where no chats can be sent. */
+    onexpress: (() => void) | null;
     /** True while a request runs, so no rider is added meanwhile. */
     disabled: boolean;
-    /** True while the About page is open, so its link is marked as the current page. */
-    aboutShown: boolean;
+    /** The page that is open, whose link is marked. */
+    page: Page;
     onabout: () => void;
     /** Asks before Yee-haw quits. */
     onquit: () => void;
   }
 
-  let { onnewrider, disabled, aboutShown, onabout, onquit }: Props = $props();
+  let { onnewrider, onexpress, disabled, page, onabout, onquit }: Props = $props();
 
   let launchAtLogin = $state(false);
   let problem = $state<string | null>(null);
@@ -55,10 +59,15 @@
     Launch at login
   </button>
   <div class="links">
+    {#if onexpress}
+      <button aria-current={page === "express" ? "page" : undefined} {disabled} onclick={onexpress}
+        >Pony Express</button
+      >
+    {/if}
     {#if onnewrider}
       <button {disabled} onclick={onnewrider}>New rider</button>
     {/if}
-    <button aria-current={aboutShown ? "page" : undefined} onclick={onabout}>About</button>
+    <button aria-current={page === "about" ? "page" : undefined} onclick={onabout}>About</button>
     <button onclick={onquit}>Quit</button>
   </div>
 </footer>
@@ -68,6 +77,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 14px;
     padding: 10px 16px 11px;
     font-size: 12px;
     color: var(--sand);

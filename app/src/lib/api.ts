@@ -59,6 +59,20 @@ export interface AccountEdit {
   color: ColorName;
 }
 
+/** A chat of Claude Code or Codex on this computer. */
+export interface Chat {
+  id: string;
+  title: string;
+  /** The name of the folder it works in. */
+  folder: string | null;
+  /** Where that folder is: two can have the same name. */
+  path: string | null;
+  /** Milliseconds since 1970. */
+  lastActive: number;
+  /** Command names of the accounts whose desktop app lists it. */
+  listedBy: string[];
+}
+
 export interface SwitchResult {
   account: string;
   relaunchError: string | null;
@@ -80,6 +94,10 @@ export const api = {
   editAccount: (edit: AccountEdit) => invoke<void>("edit_account", { edit }),
   removeAccount: ({ service, command }: AccountKey) =>
     invoke<void>("remove_account", { removal: { service, command } }),
+  listChats: (service: ServiceName) => invoke<Chat[]>("list_chats", { service }),
+  /** Switches to the account and opens the chat there. */
+  sendChat: (chat: string, from: ServiceName, to: AccountKey, sessions: Sessions) =>
+    invoke<SwitchResult>("send_chat", { parcel: { chat, from, ...to, sessions } }),
   openLink: (link: Link) => invoke<void>("open_link", { link }),
   quit: () => invoke<void>("quit"),
 };
