@@ -145,6 +145,19 @@ describe("the note", () => {
     assert.match(note("chatgpt", "claude"), /Images, Codex's thinking .* stay behind/);
   });
 
+  test("warns about deleting only where the chat is shared", () => {
+    const warning = /Deleting it in one account can delete it for both/;
+    assert.match(note("claude", "claude"), warning);
+    assert.match(note("claude", "claude", ["ahmet", "ata"]), warning);
+    for (const [from, to] of [
+      ["claude", "chatgpt"],
+      ["chatgpt", "claude"],
+      ["chatgpt", "chatgpt"],
+    ] as const) {
+      assert.doesNotMatch(note(from, to), warning);
+    }
+  });
+
   test("knows when the account already has the chat", () => {
     assert.match(note("claude", "claude", ["ahmet", "ata"]), /Ata already has/);
   });

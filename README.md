@@ -169,7 +169,8 @@ yeehaw send "Fix the login" work
 ```
 
 Claude Desktop restarts as that account and opens the chat. It stays one chat: both accounts list
-it and continue the same conversation. Claude's earlier thinking belongs to the account it was
+it and continue the same conversation. Deleting it in one account can delete it for
+both, so archive it instead. Claude's earlier thinking belongs to the account it was
 written with, so the first replies can be slower and use more of the new account's limit. Log in to
 Claude Desktop with an account once before sending it a chat.
 

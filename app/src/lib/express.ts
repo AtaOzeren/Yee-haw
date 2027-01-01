@@ -106,6 +106,9 @@ export function questionOn({ from, chat, to }: Delivery): string {
   return `“${chat.title}” from ${nameOf(from)} to ${nameOf(to)}?`;
 }
 
+/** Claude accounts share the transcript, which goes some time after the chat is deleted in one. */
+const SHARED_DELETION = "Deleting it in one account can delete it for both.";
+
 /** Where the chat is afterwards, and what gets lost on the way. */
 export function noteOn({ from, chat, to }: Delivery): string {
   const sender = from.account.name;
@@ -126,12 +129,15 @@ export function noteOn({ from, chat, to }: Delivery): string {
     );
   }
   if (chat.listedBy.includes(to.account.command)) {
-    return `It is one chat that ${receiver} already has, so it just opens there. Nothing is moved.`;
+    return (
+      `It is one chat that ${receiver} already has, so it just opens there. Nothing is moved. ` +
+      SHARED_DELETION
+    );
   }
   const keeper = isFromTerminal(chat) ? "The terminal" : sender;
   return (
-    `${keeper} keeps it too: it is one chat, and what is written in one place shows in the other. ` +
-    "Claude's earlier thinking may stay behind, so the first replies can use more of the limit."
+    `${keeper} keeps it too: it is one chat, and both see what is written in it. ` +
+    `${SHARED_DELETION} Claude's earlier thinking may stay behind, which can use more of the limit.`
   );
 }
 
