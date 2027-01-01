@@ -5214,7 +5214,7 @@ dependencies = [
 
 [[package]]
 name = "yeehaw-app"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "notify",
  "serde",
@@ -5230,7 +5230,7 @@ dependencies = [
 
 [[package]]
 name = "yeehaw-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -5241,7 +5241,7 @@ dependencies = [
 
 [[package]]
 name = "yeehaw-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "deunicode",
@@ -5265,7 +5265,7 @@ dependencies = [
 
 [[package]]
 name = "yeehaw-win32"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "tempfile",
  "windows",

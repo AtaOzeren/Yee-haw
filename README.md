@@ -248,10 +248,10 @@ The window can also be designed in a plain browser with sample accounts:
 ## Releasing
 
 1. Set the new version in `Cargo.toml`, `app/package.json` and `app/src-tauri/tauri.conf.json`.
-2. Either push a tag with that version, such as `v0.3.0`: GitHub Actions builds the DMG, the
+2. Either push a tag with that version, such as `v0.4.0`: GitHub Actions builds the DMG, the
    Windows installer and the Linux packages and opens a draft release with all of them; review it
    and press **Publish**.
-3. Or publish a release on GitHub's Releases page with a new tag such as `v0.3.0`: GitHub
+3. Or publish a release on GitHub's Releases page with a new tag such as `v0.4.0`: GitHub
    Actions adds the files to that release once they are built.
 
 ## About
