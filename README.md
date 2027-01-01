@@ -2,7 +2,7 @@
 
 Switch Claude and ChatGPT between your accounts in one click.
 
-![The Yee-haw board: a wanted poster for every account, a cowboy against the sunset](.github/images/board.png)
+![The Yee-haw board: a wanted poster for every account, the last light on the horizon and a menu of playing cards](.github/images/board.png)
 
 Yee-haw keeps several Claude and ChatGPT accounts on one Mac, Windows or Linux computer. Pick an
 account's poster, or pick it in the menu bar (the system tray on Windows and Linux), and the

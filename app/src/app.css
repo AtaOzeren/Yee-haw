@@ -56,6 +56,12 @@
   --font-body: "Bitter", "Georgia", serif;
   --font-type: "Courier Prime", "Courier New", monospace;
 
+  /* How far a card of the menu rises; pages leave this much room above it for the open card. */
+  --card-lift: 34px;
+
+  /* A mask for what scrolls right above the menu: it fades out instead of ending in a cut. */
+  --scroll-fade: linear-gradient(to bottom, #000 calc(100% - 18px), transparent);
+
   /* Textures, drawn by SVG filters: no image files */
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.02 0.9' numOctaves='3' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 0.1 0 0 0 0 0.05 0 0 0 0 0.02 0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
   --paper-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' seed='3'/%3E%3CfeColorMatrix values='0 0 0 0 0.42 0 0 0 0 0.24 0 0 0 0 0.15 0 0 0 0.22 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");

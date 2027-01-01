@@ -15,14 +15,15 @@
     type RideTrouble,
     type Sessions,
   } from "./lib/api";
+  import CardMenu from "./lib/CardMenu.svelte";
   import ConfirmQuit from "./lib/ConfirmQuit.svelte";
   import ConfirmSwitch from "./lib/ConfirmSwitch.svelte";
   import EditAccount from "./lib/EditAccount.svelte";
   import { ridersOf } from "./lib/express";
-  import Footer from "./lib/Footer.svelte";
   import { boardIn, boardOut, liftOut, tossIn } from "./lib/motion";
   import FreshSetup from "./lib/FreshSetup.svelte";
   import ImportSetup from "./lib/ImportSetup.svelte";
+  import LastLight from "./lib/LastLight.svelte";
   import NewRiderDialog from "./lib/NewRiderDialog.svelte";
   import type { Page } from "./lib/pages";
   import { drawsTitleBar, sendsChats } from "./lib/platform";
@@ -32,7 +33,6 @@
   import ServiceNotice from "./lib/ServiceNotice.svelte";
   import ServiceTabs from "./lib/ServiceTabs.svelte";
   import SessionsQuestion from "./lib/SessionsQuestion.svelte";
-  import SunsetCowboy from "./lib/SunsetCowboy.svelte";
   import Tumbleweed from "./lib/Tumbleweed.svelte";
 
   /** Long enough for every poster of the opening line-up to be hung up and nailed. */
@@ -249,6 +249,8 @@
 <svelte:window onkeydown={onEscape} />
 
 <main>
+  <LastLight />
+
   {#if drawsTitleBar}
     <!-- The window's title bar, empty but for the window buttons: drag it to move the window. -->
     <div class="title-bar" data-tauri-drag-region></div>
@@ -282,7 +284,6 @@
       </div>
     {:else}
       <div class="view board-page" in:boardIn out:boardOut>
-        <div class="corner"><SunsetCowboy /></div>
         <ServiceTabs {board} {tabs} selected={service} onselect={openTab} />
         <div class="board" id="board" role="tabpanel" aria-labelledby="tab-{service}">
           <!-- What is open or typed on one tab is not meant for the other. -->
@@ -341,7 +342,7 @@
     <Tumbleweed label={busy} />
   {/if}
 
-  <Footer
+  <CardMenu
     onnewrider={takesRiders ? addRiderFromAnywhere : null}
     disabled={busy !== null}
     {page}
@@ -401,7 +402,7 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    /* Canyon at dusk: dark at the top, warming toward the sunset in the corner. */
+    /* Canyon at dusk: dark at the top, warming toward the last light on the horizon. */
     background: linear-gradient(
       to bottom,
       var(--canyon-shadow),
@@ -449,8 +450,7 @@
     font-size: 16px;
   }
 
-  /* The sunset is painted on the board's corner; the posters scroll over it. Pages moving in
-     and out stay inside, below the title bar. */
+  /* Pages moving in and out stay inside, below the title bar. */
   .board-area {
     position: relative;
     flex: 1;
@@ -469,19 +469,12 @@
     flex-direction: column;
   }
 
-  .corner {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-  }
-
   .board {
-    /* Above the sunset, which is out of the flow. */
-    position: relative;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     padding: 22px 24px 26px;
+    mask-image: var(--scroll-fade);
   }
 
   .loading {

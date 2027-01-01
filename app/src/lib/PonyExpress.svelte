@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { api, asCommandError, type Account, type AccountKey, type Board, type Chat } from "./api";
+  import BackButton from "./BackButton.svelte";
   import ChatLedger from "./ChatLedger.svelte";
   import { arrivalOf, idOf, noteOn, questionOn, ridersOf, type Rider } from "./express";
   import ReceiverPoster from "./ReceiverPoster.svelte";
@@ -143,7 +144,7 @@
 </script>
 
 <div class="page" class:dragging={dragged}>
-  <button class="back" onclick={onclose}>← Back to the board</button>
+  <BackButton onclick={onclose} />
   <h1 class="display">Pony Express</h1>
 
   {#if open}
@@ -211,24 +212,12 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 12px 24px 16px;
+    padding: 12px 24px calc(var(--card-lift) + 8px);
   }
 
   .dragging,
   .dragging :global(*) {
     cursor: grabbing !important;
-  }
-
-  .back {
-    position: absolute;
-    top: 14px;
-    left: 18px;
-    font-size: 12px;
-    color: var(--sand);
-  }
-
-  .back:hover {
-    color: var(--orange);
   }
 
   h1 {
@@ -340,11 +329,25 @@
     pointer-events: none;
   }
 
+  /* A small window leaves the room to the chats: the strip grows only once it asks something. */
+  @media (max-width: 640px), (max-height: 560px) {
+    .counter {
+      min-height: 0;
+      padding-block: 7px;
+    }
+  }
+
   /* A narrow window hangs the posters under the ledger and scrolls as a whole. */
   @media (max-width: 640px) {
     .page {
       overflow-y: auto;
-      padding: 36px 14px 0;
+      padding: 36px 14px var(--card-lift);
+      /* Nothing scrolls by in the gap that the counter leaves for the menu's open card. */
+      mask-image: linear-gradient(
+        to bottom,
+        #000 calc(100% - var(--card-lift)),
+        transparent calc(100% - var(--card-lift))
+      );
     }
 
     .columns {

@@ -4,6 +4,7 @@
 // Only loaded in development outside Tauri; production builds leave it out.
 
 import { mockIPC } from "@tauri-apps/api/mocks";
+import { version } from "../../package.json";
 import type { Account, AccountEdit, AccountKey, Board, Chat, ServiceState } from "./api";
 import type { ServiceName } from "./services";
 
@@ -249,7 +250,7 @@ export function installPreviewMocks(initialState: string | null): void {
           state = "ready";
           return null;
         case "plugin:app|version":
-          return "0.1.0";
+          return version;
         case "plugin:autostart|is_enabled":
           return autostart;
         case "plugin:autostart|enable":
