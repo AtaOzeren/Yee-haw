@@ -3,10 +3,16 @@
 use super::*;
 use crate::{
     accounts::DisplayName,
-    test_support::{FakeSystem, TestLocations},
+    chats::{Message, Speaker},
+    platform::CodexThread,
+    test_support::{FakeCodex, FakeSystem, TestLocations},
 };
 use serde_json::{Value, json};
-use std::{fs, path::Path, time::SystemTime};
+use std::{
+    fs,
+    path::Path,
+    time::{Duration, SystemTime},
+};
 
 const CHAT: &str = "5cf255c5-b3e4-4c0f-b9e2-61464d45338c";
 const OTHER_CHAT: &str = "b54719f9-672b-4ba0-bfef-07cd823300bb";
@@ -36,8 +42,11 @@ struct Town {
 
 impl Town {
     fn new() -> Self {
+        Self::with(FakeSystem::default())
+    }
+
+    fn with(fake: FakeSystem) -> Self {
         let test = TestLocations::new();
-        let fake = FakeSystem::default();
         let manager = AccountManager::new(test.locations.clone(), fake.system());
         manager.init(request("Ata")).unwrap();
         let ahmet = manager.add(request("Ahmet")).unwrap().account;
@@ -105,6 +114,7 @@ impl Town {
 fn chat_of(id: &str) -> Chat {
     Chat {
         id: id.parse().unwrap(),
+        home: Service::Claude,
         title: "Login".to_owned(),
         folder: Some(PathBuf::from("/work")),
         last_active: SystemTime::UNIX_EPOCH,
@@ -437,27 +447,27 @@ fn a_switch_that_was_rolled_back_opens_no_chat() {
 /// Deliveries of Claude Code chats to ChatGPT accounts: Ata is in use, Ahmet is not.
 mod to_chatgpt {
     use super::*;
-    use crate::{codex::login_of, test_support::FakeImporter};
+    use crate::codex::login_of;
 
     const THREAD: &str = "01a2d08a-5632-74d3-9072-8512f7699a78";
 
     struct Saloon {
         test: TestLocations,
         fake: FakeSystem,
-        importer: FakeImporter,
+        codex: FakeCodex,
         manager: AccountManager,
         transcript: PathBuf,
     }
 
     impl Saloon {
         fn new() -> Self {
-            Self::with(FakeImporter::taking_chats_as(THREAD.parse().unwrap()))
+            Self::with(FakeCodex::taking_chats_as(THREAD.parse().unwrap()))
         }
 
-        fn with(importer: FakeImporter) -> Self {
+        fn with(codex: FakeCodex) -> Self {
             let test = TestLocations::of(Service::ChatGpt);
             let fake = FakeSystem {
-                importer: Some(importer.clone()),
+                codex: Some(codex.clone()),
                 ..FakeSystem::default()
             };
             let manager = AccountManager::new(test.locations.clone(), fake.system());
@@ -469,7 +479,7 @@ mod to_chatgpt {
             let saloon = Self {
                 test,
                 fake,
-                importer,
+                codex,
                 manager,
                 transcript,
             };
@@ -521,7 +531,7 @@ mod to_chatgpt {
         let saloon = Saloon::new();
         saloon.send(chat_of(CHAT), "ahmet").unwrap();
         assert_eq!(
-            saloon.importer.imported(),
+            saloon.codex.imported(),
             [(
                 saloon.transcript.clone(),
                 PathBuf::from("/work"),
@@ -543,14 +553,14 @@ mod to_chatgpt {
     fn the_account_in_use_gets_the_chat_without_a_restart() {
         let saloon = Saloon::new();
         saloon.send(chat_of(CHAT), "ata").unwrap();
-        assert_eq!(saloon.importer.imported().len(), 1);
+        assert_eq!(saloon.codex.imported().len(), 1);
         assert_eq!(saloon.new_calls(), ["open link"]);
     }
 
     #[test]
     fn a_chat_codex_does_not_take_switches_nothing() {
         for to in ["ahmet", "ata"] {
-            let saloon = Saloon::with(FakeImporter::default());
+            let saloon = Saloon::with(FakeCodex::default());
             let error = saloon.send(chat_of(CHAT), to).unwrap_err();
             assert!(matches!(error, Error::ChatNotTaken(_)));
             saloon.assert_untouched();
@@ -563,7 +573,7 @@ mod to_chatgpt {
         saloon.fake.processes.set_sessions(&[7]);
         let error = saloon.send(chat_of(CHAT), "ahmet").unwrap_err();
         assert!(matches!(error, Error::SessionsRunning { count: 1, .. }));
-        assert_eq!(saloon.importer.imported(), []);
+        assert_eq!(saloon.codex.imported(), []);
         saloon.assert_untouched();
     }
 
@@ -573,7 +583,7 @@ mod to_chatgpt {
         saloon.manager.add(request("New")).unwrap();
         let error = saloon.send(chat_of(CHAT), "new").unwrap_err();
         assert!(error.to_string().contains("not logged in to ChatGPT"));
-        assert_eq!(saloon.importer.imported(), []);
+        assert_eq!(saloon.codex.imported(), []);
         saloon.assert_untouched();
     }
 
@@ -600,11 +610,114 @@ mod to_chatgpt {
     }
 
     #[test]
-    fn threads_of_codex_are_not_listed_yet() {
+    fn chats_of_codex_are_listed_for_every_account() {
+        let thread = |id: &str, title: &str, second| CodexThread {
+            id: id.parse().unwrap(),
+            title: title.to_owned(),
+            folder: PathBuf::from("/work"),
+            last_active: SystemTime::UNIX_EPOCH + Duration::from_secs(second),
+        };
+        let saloon = Saloon::with(FakeCodex::listing(vec![
+            thread(CHAT, " ", 1),
+            thread(THREAD, "two\nlines", 2),
+        ]));
+        let chats = saloon.manager.chats().unwrap();
+        let titles: Vec<_> = chats.iter().map(|chat| chat.title.as_str()).collect();
+        assert_eq!(titles, ["two lines", "Untitled chat"]);
+        assert!(chats.iter().all(|chat| chat.home == Service::ChatGpt));
+        assert_eq!(names(&chats[0]), ["Ahmet", "Ata"]);
+    }
+
+    #[test]
+    fn a_chat_of_codex_stays_where_it_is() {
         let saloon = Saloon::new();
-        assert!(matches!(
-            saloon.manager.chats(),
-            Err(Error::ChatsNotSupported(Service::ChatGpt))
-        ));
+        let chat = Chat {
+            home: Service::ChatGpt,
+            ..chat_of(CHAT)
+        };
+        let error = saloon.send(chat, "ahmet").unwrap_err();
+        assert!(matches!(error, Error::CodexChatToChatGpt));
+        saloon.assert_untouched();
+    }
+}
+
+/// Deliveries of Codex chats to Claude accounts: Ata is in use, Ahmet is not.
+mod from_codex {
+    use super::*;
+
+    fn town_hearing(words: &[&str]) -> Town {
+        let messages = words.iter().map(|text| Message {
+            speaker: Speaker::User,
+            text: (*text).to_owned(),
+            summary: None,
+            time: SystemTime::UNIX_EPOCH,
+        });
+        Town::with(FakeSystem {
+            codex: Some(FakeCodex::saying(messages.collect())),
+            ..FakeSystem::default()
+        })
+    }
+
+    fn send(town: &Town, folder: &Path, to: &str) -> Result<SwitchOutcome> {
+        town.manager.send_chat(&ChatDelivery {
+            chat: Chat {
+                home: Service::ChatGpt,
+                folder: Some(folder.to_owned()),
+                ..chat_of(CHAT)
+            },
+            ride: SwitchRequest {
+                destination: Destination::Account(to.to_owned()),
+                running_sessions: SessionPolicy::Refuse,
+            },
+        })
+    }
+
+    #[test]
+    fn a_chat_becomes_a_new_chat_of_claude_code() {
+        let town = town_hearing(&["fix the login"]);
+        let folder = tempfile::tempdir().unwrap();
+        send(&town, folder.path(), "ahmet").unwrap();
+
+        let chats = town.chats();
+        assert_eq!(town.titles(), ["Login"]);
+        assert_eq!(chats[0].folder.as_deref(), Some(folder.path()));
+        assert_ne!(chats[0].id.to_string(), CHAT);
+        assert_eq!(town.fake.desktop.calls(), ["quit", "open link"]);
+        assert_eq!(
+            town.fake.desktop.links(),
+            [format!("claude://resume?session={}", chats[0].id)]
+        );
+    }
+
+    #[test]
+    fn a_switch_that_was_rolled_back_leaves_no_copy() {
+        let town = town_hearing(&["fix the login"]);
+        let item = town.test.locations.claude_code_credentials.clone();
+        let login = json!({"claudeAiOauth": {"accessToken": "ata"}});
+        town.fake.secrets.set(&item, &login.to_string());
+        town.fake.secrets.fail_next_write_to(&item.service);
+        town.fake.secrets.set(
+            &town.test.locations.stored_login_item(town.ahmet.id),
+            &json!({"accessToken": "ahmet"}).to_string(),
+        );
+        let folder = tempfile::tempdir().unwrap();
+        let error = send(&town, folder.path(), "ahmet").unwrap_err();
+        assert!(matches!(error, Error::RolledBack { .. }));
+        assert_eq!(town.titles(), [""; 0]);
+    }
+
+    #[test]
+    fn nothing_is_sent_of_an_empty_chat_or_to_a_folder_that_is_gone() {
+        let folder = tempfile::tempdir().unwrap();
+        let town = town_hearing(&[]);
+        let error = send(&town, folder.path(), "ahmet").unwrap_err();
+        assert!(matches!(error, Error::EmptyChat(_)));
+        town.assert_untouched();
+
+        let town = town_hearing(&["fix the login"]);
+        let error = send(&town, &folder.path().join("gone"), "ahmet").unwrap_err();
+        assert!(matches!(error, Error::ChatFolderGone(_)));
+        town.assert_untouched();
+        assert_eq!(town.titles(), [""; 0]);
     }
 }

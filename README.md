@@ -145,8 +145,8 @@ Git Bash needs the account commands' full names, such as `yeehaw-claude-work.cmd
 | `yeehaw add <name>` | Add an account |
 | `yeehaw rename <account> <new name>` | Rename an account and its command |
 | `yeehaw remove <account>` | Remove an account; its desktop app data goes to the Trash or Recycle Bin |
-| `yeehaw chats` | Show the Claude Code chats on this computer; `--all` shows more than the latest 20 |
-| `yeehaw send <chat> <account>` | Switch to an account and continue a Claude Code chat there (macOS) |
+| `yeehaw chats` | Show the Claude Code chats on this computer, or with `--service chatgpt` those of Codex; `--all` shows more than the latest 20 |
+| `yeehaw send <chat> <account>` | Switch to an account and continue a chat there (macOS) |
 | `yeehaw doctor` | Check the setup and repair the account commands |
 
 These mean Claude accounts. Add `--service chatgpt` for ChatGPT accounts:
@@ -178,6 +178,20 @@ yeehaw send "Fix the login" work --service chatgpt
 ChatGPT gets a copy, and sending the chat again adds its new messages to that copy. Long outputs are
 cut, and images and Claude's thinking stay behind. A chat deleted in ChatGPT cannot be sent there
 again.
+
+ChatGPT shows the chat under the project of its folder. Without such a project it is under
+**Recents**, until you add the folder as a project.
+
+A chat of Codex goes the other way. `yeehaw chats --service chatgpt` shows them, and a Claude account
+is where a chat goes without the option:
+
+```bash
+yeehaw send "Fix the login" work
+```
+
+Claude gets a new copy every time. Images, thinking and the middle of long outputs stay behind, and a
+very long chat loses its oldest part. When a chat of Claude Code has the same title, that one is sent;
+use the id for the one of Codex.
 
 ## Where the accounts are kept
 

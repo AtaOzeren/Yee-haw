@@ -2,11 +2,11 @@
 
 use crate::{
     Error, Locations, Result, Service,
-    chats::ChatId,
+    chats::{ChatId, Message},
     fs_util,
     platform::{
-        ChatImporter, ChatToImport, DesktopApp, DesktopProgram, Processes, Recycler, SecretItem,
-        SecretStore, System,
+        ChatToImport, CodexChats, CodexThread, DesktopApp, DesktopProgram, Processes, Recycler,
+        SecretItem, SecretStore, System,
     },
 };
 use std::{
@@ -242,17 +242,34 @@ impl Processes for FakeProcesses {
     }
 }
 
-/// Takes every chat as the thread `thread`, or none without one.
+/// Takes every chat as the thread `thread`, or none without one, and has these chats of its own.
 #[derive(Clone, Default)]
-pub(crate) struct FakeImporter {
+pub(crate) struct FakeCodex {
     thread: Option<ChatId>,
+    threads: Vec<CodexThread>,
+    messages: Vec<Message>,
     imported: Rc<RefCell<Vec<(PathBuf, PathBuf, String)>>>,
 }
 
-impl FakeImporter {
+impl FakeCodex {
     pub fn taking_chats_as(thread: ChatId) -> Self {
         Self {
             thread: Some(thread),
+            ..Self::default()
+        }
+    }
+
+    pub fn listing(threads: Vec<CodexThread>) -> Self {
+        Self {
+            threads,
+            ..Self::default()
+        }
+    }
+
+    /// Every one of its chats consists of these messages.
+    pub fn saying(messages: Vec<Message>) -> Self {
+        Self {
+            messages,
             ..Self::default()
         }
     }
@@ -263,7 +280,11 @@ impl FakeImporter {
     }
 }
 
-impl ChatImporter for FakeImporter {
+impl CodexChats for FakeCodex {
+    fn check_found(&self) -> Result<()> {
+        Ok(())
+    }
+
     fn import(&self, chat: &ChatToImport) -> Result<ChatId> {
         self.imported.borrow_mut().push((
             chat.transcript.to_owned(),
@@ -272,6 +293,14 @@ impl ChatImporter for FakeImporter {
         ));
         self.thread
             .ok_or_else(|| Error::ChatNotTaken(chat.title.to_owned()))
+    }
+
+    fn threads(&self) -> Result<Vec<CodexThread>> {
+        Ok(self.threads.clone())
+    }
+
+    fn messages(&self, _thread: ChatId) -> Result<Vec<Message>> {
+        Ok(self.messages.clone())
     }
 }
 
@@ -298,7 +327,7 @@ pub(crate) struct FakeSystem {
     /// Only the command line tool is on this computer.
     pub without_desktop: bool,
     pub processes: FakeProcesses,
-    pub importer: Option<FakeImporter>,
+    pub codex: Option<FakeCodex>,
     pub recycler: Option<FakeRecycler>,
 }
 
@@ -309,10 +338,10 @@ impl FakeSystem {
             desktop: (!self.without_desktop)
                 .then(|| Box::new(self.desktop.clone()) as Box<dyn DesktopApp>),
             processes: Box::new(self.processes.clone()),
-            importer: self
-                .importer
+            codex: self
+                .codex
                 .clone()
-                .map(|importer| Box::new(importer) as Box<dyn ChatImporter>),
+                .map(|codex| Box::new(codex) as Box<dyn CodexChats>),
             recycler: self
                 .recycler
                 .map(|recycler| Box::new(recycler) as Box<dyn Recycler>),

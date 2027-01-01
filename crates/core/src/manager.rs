@@ -6,7 +6,7 @@ use crate::{
     Error, Locations, Result, Service,
     accounts::{Account, AccountId, AccountRequest, Avatar, DisplayName, Registry},
     binding::StorageBinding,
-    chats::{self, Chat, ChatId, DesktopList},
+    chats::{self, Chat, ChatId, DesktopList, Draft, NewTranscript},
     claude_code::{self, ClaudeCodeTarget},
     codex::CodexTarget,
     commands::{CommandLinks, LinkReport},
@@ -14,7 +14,7 @@ use crate::{
     fs_util,
     legacy::LegacySetup,
     lock::SwitchLock,
-    platform::{ChatToImport, System},
+    platform::{ChatToImport, CodexChats, System},
     switcher::Switch,
     target::{LoginTarget, SwitchPlan, SwitchTarget},
 };
@@ -52,7 +52,7 @@ pub struct SwitchRequest {
     pub running_sessions: SessionPolicy,
 }
 
-/// A chat of Claude Code to continue with another account, and the switch to that account.
+/// A chat to continue with another account, and the switch to that account.
 #[derive(Debug, Clone)]
 pub struct ChatDelivery {
     pub chat: Chat,
@@ -387,10 +387,15 @@ impl AccountManager {
         self.switch_and_open(request, || Ok(Opening::LastView))
     }
 
-    /// The chats on this computer, the one used last first.
+    /// The chats of the service's command line tool on this computer, the one used last first.
     pub fn chats(&self) -> Result<Vec<Chat>> {
-        self.check_has_chats()?;
         let registry = self.load()?;
+        if self.service() == Service::ChatGpt {
+            return Ok(chats::of_codex(
+                self.codex()?.threads()?,
+                registry.accounts(),
+            ));
+        }
         let lists = registry
             .accounts()
             .iter()
@@ -402,36 +407,55 @@ impl AccountManager {
         chats::all(&self.locations.claude_code_projects_dir, &lists)
     }
 
-    /// Switches to an account and opens a chat there. With a Claude account it stays the same chat,
-    /// and the accounts it was listed by before keep it in their lists. ChatGPT gets a copy, which
-    /// further deliveries of the chat add to.
+    fn codex(&self) -> Result<&dyn CodexChats> {
+        self.system.codex.as_deref().ok_or(Error::CodexNotFound)
+    }
+
+    /// Switches to an account and opens a chat there. Between Claude accounts it stays the same
+    /// chat, and the accounts it was listed by before keep it in their lists. The other service
+    /// gets a copy: ChatGPT one that further deliveries add to, Claude a new one every time.
     pub fn send_chat(&self, delivery: &ChatDelivery) -> Result<SwitchOutcome> {
         let _lock = self.lock()?;
-        self.check_can_send(&delivery.chat, &delivery.ride.destination)?;
-        self.switch_and_open(&delivery.ride, || {
-            let link = match self.service() {
-                Service::Claude => delivery.chat.id.claude_link(),
-                Service::ChatGpt => self.import_chat(&delivery.chat)?.codex_link(),
+        let chat = &delivery.chat;
+        self.check_can_send(chat, &delivery.ride.destination)?;
+        let mut draft = None;
+        let outcome = self.switch_and_open(&delivery.ride, || {
+            let link = match (chat.home, self.service()) {
+                (Service::Claude, Service::Claude) => chat.id.claude_link(),
+                (Service::Claude, Service::ChatGpt) => self.import_chat(chat)?.codex_link(),
+                (Service::ChatGpt, Service::Claude) => {
+                    draft.insert(self.convert_chat(chat)?).id.claude_link()
+                }
+                (Service::ChatGpt, Service::ChatGpt) => return Err(Error::CodexChatToChatGpt),
             };
             Ok(Opening::Link(link))
-        })
+        })?;
+        if let Some(draft) = draft {
+            draft.keep();
+        }
+        Ok(outcome)
     }
 
     fn import_chat(&self, chat: &Chat) -> Result<ChatId> {
-        let importer = self.system.importer.as_ref().ok_or(Error::CodexNotFound)?;
         let projects_dir = &self.locations.claude_code_projects_dir;
-        importer.import(&ChatToImport {
+        self.codex()?.import(&ChatToImport {
             transcript: &chats::transcript_of(projects_dir, chat.id)?,
             folder: folder_of(chat)?,
             title: &chat.title,
         })
     }
 
-    fn check_has_chats(&self) -> Result<()> {
-        match self.service() {
-            Service::Claude => Ok(()),
-            Service::ChatGpt => Err(Error::ChatsNotSupported(Service::ChatGpt)),
+    fn convert_chat(&self, chat: &Chat) -> Result<Draft> {
+        let messages = self.codex()?.messages(chat.id)?;
+        if messages.is_empty() {
+            return Err(Error::EmptyChat(chat.title.clone()));
         }
+        NewTranscript {
+            title: &chat.title,
+            folder: folder_of(chat)?,
+            messages: &messages,
+        }
+        .write(&self.locations.claude_code_projects_dir)
     }
 
     /// Finds what would stop [`AccountManager::send_chat`] before it changes anything, apart from
@@ -443,11 +467,7 @@ impl AccountManager {
         if !app.can_open_links() {
             return Err(Error::ChatLinksNotSupported);
         }
-        chats::transcript_of(&self.locations.claude_code_projects_dir, chat.id)?;
-        if self.service() == Service::ChatGpt {
-            self.system.importer.as_ref().ok_or(Error::CodexNotFound)?;
-            folder_of(chat)?;
-        }
+        self.check_source(chat)?;
         let registry = self.load()?;
         let receiver = resolve_in(&registry, to)?;
         if self.can_open_chats(receiver, &registry)? {
@@ -458,6 +478,24 @@ impl AccountManager {
                 account: receiver.name.to_string(),
             })
         }
+    }
+
+    fn check_source(&self, chat: &Chat) -> Result<()> {
+        if chat.home == Service::Claude {
+            chats::transcript_of(&self.locations.claude_code_projects_dir, chat.id)?;
+        }
+        match (chat.home, self.service()) {
+            (Service::Claude, Service::Claude) => return Ok(()),
+            (Service::ChatGpt, Service::ChatGpt) => return Err(Error::CodexChatToChatGpt),
+            _ => {}
+        }
+        self.codex()?.check_found()?;
+        let folder = folder_of(chat)?;
+        // Claude Code cannot work in a folder that is not there.
+        if self.service() == Service::Claude && !folder.is_dir() {
+            return Err(Error::ChatFolderGone(folder.to_owned()));
+        }
+        Ok(())
     }
 
     /// Whether the account is logged in to the desktop app, which would otherwise ask for that

@@ -23,8 +23,14 @@ mod process_table;
 pub use native::DesktopProgram;
 pub(crate) use native::find_desktop;
 
-use crate::{Error, Locations, Result, chats::ChatId};
-use std::path::Path;
+use crate::{
+    Error, Locations, Result,
+    chats::{ChatId, Message},
+};
+use std::{
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
 
 /// A password item in the system's secret store: the Keychain on macOS, the Credential Manager on
 /// Windows, the Secret Service (GNOME Keyring or KWallet) on Linux.
@@ -85,9 +91,23 @@ pub struct ChatToImport<'a> {
     pub title: &'a str,
 }
 
-pub trait ChatImporter {
+/// A chat in Codex's own list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodexThread {
+    pub id: ChatId,
+    pub title: String,
+    pub folder: PathBuf,
+    pub last_active: SystemTime,
+}
+
+/// The chats of Codex, as Codex itself reads and writes them.
+pub trait CodexChats {
+    /// Fails where there is no Codex that Yee-haw knows of.
+    fn check_found(&self) -> Result<()>;
     /// The thread the chat is in Codex.
     fn import(&self, chat: &ChatToImport) -> Result<ChatId>;
+    fn threads(&self) -> Result<Vec<CodexThread>>;
+    fn messages(&self, thread: ChatId) -> Result<Vec<Message>>;
 }
 
 /// The operating system as one service's accounts need it.
@@ -96,8 +116,8 @@ pub struct System {
     /// `None` where the desktop app is not installed.
     pub desktop: Option<Box<dyn DesktopApp>>,
     pub processes: Box<dyn Processes>,
-    /// `None` for Claude, and where the ChatGPT app has no Codex that Yee-haw knows of.
-    pub importer: Option<Box<dyn ChatImporter>>,
+    /// `None` on systems where it has not been tried.
+    pub codex: Option<Box<dyn CodexChats>>,
     /// `None` where [`Locations::trash_dir`] is the system's trash itself, as on macOS.
     pub recycler: Option<Box<dyn Recycler>>,
 }

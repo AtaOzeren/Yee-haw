@@ -1,12 +1,15 @@
-//! Chats of Claude Code on this computer. Their transcripts belong to no account; only the lists
-//! in Claude Desktop do, one per account.
+//! Chats of Claude Code and Codex on this computer. They belong to no account; only the lists in
+//! Claude Desktop do, one per account.
 
+mod conversion;
 mod desktop_list;
 mod transcript;
 
+pub(crate) use conversion::{Draft, NewTranscript};
+pub use conversion::{Message, Speaker};
 pub(crate) use desktop_list::{DesktopList, is_signed_in};
 
-use crate::{Error, Result, accounts::Account, fs_util};
+use crate::{Error, Result, Service, accounts::Account, fs_util, platform::CodexThread};
 use desktop_list::Entry;
 use std::{
     collections::{HashMap, HashSet},
@@ -57,11 +60,14 @@ impl FromStr for ChatId {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chat {
     pub id: ChatId,
+    /// Whose command line tool the chat is of.
+    pub home: Service,
     pub title: String,
     /// The folder the chat works in.
     pub folder: Option<PathBuf>,
     pub last_active: SystemTime,
-    /// The accounts whose Claude Desktop lists the chat; none for a chat of the terminal.
+    /// The accounts whose desktop app lists the chat; none for a chat of the terminal. All ChatGPT
+    /// accounts share the chats of Codex.
     pub listed_by: Vec<Account>,
 }
 
@@ -97,6 +103,35 @@ fn title_line(text: &str) -> String {
     format!("{}…", shortened.trim_end())
 }
 
+/// The chats of Codex, the one used last first.
+pub(crate) fn of_codex(threads: Vec<CodexThread>, accounts: &[Account]) -> Vec<Chat> {
+    let mut chats: Vec<Chat> = threads
+        .into_iter()
+        .map(|thread| Chat {
+            id: thread.id,
+            home: Service::ChatGpt,
+            title: titled(title_line(&thread.title)),
+            folder: Some(thread.folder),
+            last_active: thread.last_active,
+            listed_by: accounts.to_vec(),
+        })
+        .collect();
+    sort(&mut chats);
+    chats
+}
+
+fn sort(chats: &mut [Chat]) {
+    chats.sort_by_key(|chat| std::cmp::Reverse(chat.last_active));
+}
+
+fn titled(title: String) -> String {
+    if title.is_empty() {
+        UNTITLED.to_owned()
+    } else {
+        title
+    }
+}
+
 /// Every chat with a transcript in `projects_dir`, the one used last first.
 pub(crate) fn all(projects_dir: &Path, lists: &[(Account, DesktopList)]) -> Result<Vec<Chat>> {
     let index = ListIndex::of(lists);
@@ -108,7 +143,7 @@ pub(crate) fn all(projects_dir: &Path, lists: &[(Account, DesktopList)]) -> Resu
         .into_iter()
         .flatten()
         .collect();
-    chats.sort_by_key(|chat| std::cmp::Reverse(chat.last_active));
+    sort(&mut chats);
     Ok(chats)
 }
 
@@ -202,6 +237,7 @@ impl<'l> ListIndex<'l> {
         if let Some(entry) = entry.filter(|entry| !entry.title.is_empty()) {
             return Ok(Some(Chat {
                 id,
+                home: Service::Claude,
                 title: entry.title.clone(),
                 folder: entry.folder.clone(),
                 last_active: entry.last_active,
@@ -213,7 +249,8 @@ impl<'l> ListIndex<'l> {
         };
         Ok(Some(Chat {
             id,
-            title: info.title.unwrap_or_else(|| UNTITLED.to_owned()),
+            home: Service::Claude,
+            title: titled(info.title.unwrap_or_default()),
             folder: entry.and_then(|entry| entry.folder.clone()).or(info.folder),
             last_active: entry.map_or(info.last_active, |entry| entry.last_active),
             listed_by,
@@ -231,6 +268,7 @@ mod tests {
     fn chat(id: &str, title: &str) -> Chat {
         Chat {
             id: id.parse().unwrap(),
+            home: Service::Claude,
             title: title.to_owned(),
             folder: None,
             last_active: SystemTime::UNIX_EPOCH,

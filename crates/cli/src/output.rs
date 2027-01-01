@@ -4,7 +4,7 @@ use yeehaw_core::{
     commands::LinkReport,
 };
 
-/// How much of a chat's id is shown; enough to tell the chats of one computer apart.
+/// How much of a chat's id is shown at least. Codex starts the ids of chats of the same minute alike.
 const SHORT_ID: usize = 8;
 
 /// `chat` is the title of the chat the desktop app was asked to open.
@@ -42,12 +42,13 @@ pub fn chats(chats: &[Chat], limit: usize) {
         return;
     }
     let now = SystemTime::now();
+    let id_length = distinct_length(chats);
     let lines: Vec<[String; 4]> = chats
         .iter()
         .take(limit)
         .map(|chat| {
             [
-                chat.id.to_string().chars().take(SHORT_ID).collect(),
+                chat.id.to_string().chars().take(id_length).collect(),
                 age(now, chat.last_active),
                 listed_by(chat),
                 folder_name(chat),
@@ -69,6 +70,19 @@ pub fn chats(chats: &[Chat], limit: usize) {
     if hidden > 0 {
         println!("{hidden} older chats: yeehaw chats --all");
     }
+}
+
+/// How much of the ids it takes to tell all chats apart.
+fn distinct_length(chats: &[Chat]) -> usize {
+    let mut ids: Vec<String> = chats.iter().map(|chat| chat.id.to_string()).collect();
+    ids.sort_unstable();
+    let shared = ids.windows(2).map(|pair| {
+        let same = pair[0].bytes().zip(pair[1].bytes());
+        same.take_while(|(first, second)| first == second).count()
+    });
+    shared
+        .max()
+        .map_or(SHORT_ID, |shared| SHORT_ID.max(shared + 1))
 }
 
 fn listed_by(chat: &Chat) -> String {
@@ -252,6 +266,24 @@ mod tests {
             describe(Service::Claude, &outcome, None),
             "work is already in the saddle. Claude Desktop is starting."
         );
+    }
+
+    #[test]
+    fn ids_are_as_long_as_it_takes_to_tell_them_apart() {
+        let chat = |id: &str| Chat {
+            id: id.parse().unwrap(),
+            home: Service::ChatGpt,
+            title: String::new(),
+            folder: None,
+            last_active: SystemTime::UNIX_EPOCH,
+            listed_by: Vec::new(),
+        };
+        let first = chat("01a05948-71aa-7273-aaab-81f6642e9564");
+        let other = chat("b54719f9-672b-4ba0-bfef-07cd823300bb");
+        let twin = chat("01a05948-79aa-7273-aaab-81f6642e9564");
+        assert_eq!(distinct_length(&[]), 8);
+        assert_eq!(distinct_length(&[first.clone(), other.clone()]), 8);
+        assert_eq!(distinct_length(&[first, other, twin]), 11);
     }
 
     #[test]

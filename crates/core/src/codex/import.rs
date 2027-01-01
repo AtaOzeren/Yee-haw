@@ -1,12 +1,8 @@
 //! Takes a Claude Code chat over into Codex with Codex's own import. The chat in Claude Code stays
 //! as it is.
 
-use super::server::{Requests, Server};
-use crate::{
-    Error, Result,
-    chats::ChatId,
-    platform::{ChatImporter, ChatToImport},
-};
+use super::server::Requests;
+use crate::{Error, Result, chats::ChatId, platform::ChatToImport};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
@@ -17,20 +13,8 @@ use std::{
 const COMPLETED: &str = "externalAgentConfig/import/completed";
 const ARCHIVE_FOLDER: &str = "archived_sessions";
 
-/// The Codex inside the ChatGPT app, which is always as new as the app that opens the chat.
-pub(crate) struct CodexImporter {
-    pub program: PathBuf,
-    pub codex_home: PathBuf,
-}
-
-impl ChatImporter for CodexImporter {
-    fn import(&self, chat: &ChatToImport) -> Result<ChatId> {
-        import(&mut Server::start(&self.program, &self.codex_home)?, chat)
-    }
-}
-
 /// Sent again, a chat keeps its thread in Codex, which gets the messages that are new.
-fn import(codex: &mut dyn Requests, chat: &ChatToImport) -> Result<ChatId> {
+pub(super) fn import(codex: &mut dyn Requests, chat: &ChatToImport) -> Result<ChatId> {
     let id = match imported_now(codex, chat)? {
         Some(id) => id,
         // Codex does not mention a chat that has not changed since the last time.
@@ -107,7 +91,7 @@ fn thread_in<'s>(mut successes: impl Iterator<Item = &'s Success>) -> Result<Opt
         .transpose()
 }
 
-fn parse<T: DeserializeOwned>(answer: Value) -> Result<T> {
+pub(super) fn parse<T: DeserializeOwned>(answer: Value) -> Result<T> {
     serde_json::from_value(answer).map_err(|error| Error::format("an answer of Codex", &error))
 }
 

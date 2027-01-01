@@ -22,10 +22,6 @@ const TRASH: &str = if cfg!(windows) {
     "Trash"
 };
 
-/// What Codex does not take over from a Claude Code chat.
-const LEFT_BEHIND: &str =
-    "ChatGPT gets a copy: long outputs are cut, and images and Claude's thinking stay behind.";
-
 /// How many chats `yeehaw chats` shows without `--all`.
 const LATEST_CHATS: usize = 20;
 
@@ -108,13 +104,13 @@ enum Command {
         #[arg(long, short)]
         yes: bool,
     },
-    /// Show the Claude Code chats on this computer, the one used last first
+    /// Show the Claude Code or Codex chats on this computer, the one used last first
     Chats {
         /// Show every chat instead of the latest ones
         #[arg(long, short)]
         all: bool,
     },
-    /// Switch to an account and continue a Claude Code chat there; a ChatGPT account gets a copy
+    /// Switch to an account and continue a chat there; between Claude and ChatGPT it is copied
     Send {
         /// The chat's title, or the start of its id as `yeehaw chats` shows it
         chat: String,
@@ -299,11 +295,14 @@ fn destination(account: String, options: SwitchOptions) -> Destination {
 
 fn send(manager: &AccountManager, chat: &str, command: SwitchCommand) -> Result<()> {
     ensure_ready(manager)?;
-    let chats = claude_code_chats()?;
-    let chat = chats::find(&chats, chat)?.clone();
+    let chat = find_chat(chat, manager.service())?;
     manager.check_can_send(&chat, &command.destination)?;
-    if manager.service() == Service::ChatGpt {
-        println!("{LEFT_BEHIND}");
+    if chat.home != manager.service() {
+        println!(
+            "{} gets a copy: long outputs are cut, and images and {}'s thinking stay behind.",
+            manager.service(),
+            chat.home.cli()
+        );
     }
     switch(
         manager,
@@ -314,11 +313,23 @@ fn send(manager: &AccountManager, chat: &str, command: SwitchCommand) -> Result<
     )
 }
 
-/// The chats there are to send, whichever service they are sent to.
-fn claude_code_chats() -> Result<Vec<Chat>> {
+/// A chat of Claude Code, or else one of Codex: a copy in Codex has the same title, and the
+/// original is meant then.
+fn find_chat(query: &str, receiver: Service) -> Result<Chat> {
     let claude = account_manager(Service::Claude)?;
     ensure_ready(&claude)?;
-    Ok(claude.chats()?)
+    match chats::find(&claude.chats()?, query) {
+        Err(Error::UnknownChat(_)) if receiver == Service::Claude => {}
+        found => return Ok(found?.clone()),
+    }
+    let codex_chats = match account_manager(Service::ChatGpt).and_then(|chatgpt| chatgpt.chats()) {
+        // Without ChatGPT on this computer there are no more chats to look through.
+        Err(Error::NotInitialized(_) | Error::CodexNotFound | Error::DesktopNotInstalled(_)) => {
+            Vec::new()
+        }
+        chats => chats?,
+    };
+    Ok(chats::find(&codex_chats, query)?.clone())
 }
 
 fn chats(manager: &AccountManager, all: bool) -> Result<()> {

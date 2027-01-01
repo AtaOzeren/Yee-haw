@@ -24,7 +24,7 @@ pub(super) fn system(locations: &Locations) -> System {
                 as Box<dyn DesktopApp>
         }),
         processes: Box::new(processes),
-        importer: None,
+        codex: None,
         recycler: Some(Box::new(recycle_bin::RecycleBin)),
     }
 }

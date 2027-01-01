@@ -1,5 +1,8 @@
 use crate::Service;
-use std::{io, path::Path};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -47,8 +50,8 @@ pub enum Error {
     UnknownChat(String),
     #[error("{count} chats match '{query}'; use more of the chat's id")]
     AmbiguousChat { query: String, count: usize },
-    #[error("{0} chats are not supported yet")]
-    ChatsNotSupported(Service),
+    #[error("sending a chat of Codex to a ChatGPT account is not supported yet")]
+    CodexChatToChatGpt,
     #[error("sending chats is only possible on macOS so far")]
     ChatLinksNotSupported,
     #[error(
@@ -64,6 +67,10 @@ pub enum Error {
         "ChatGPT did not take the chat '{0}': it is empty, or it was deleted in ChatGPT before"
     )]
     ChatNotTaken(String),
+    #[error("the folder of the chat is gone: {}", .0.display())]
+    ChatFolderGone(PathBuf),
+    #[error("there is nothing in the chat '{0}' to send")]
+    EmptyChat(String),
 
     #[error("another Yee-haw switch is in progress")]
     Busy,

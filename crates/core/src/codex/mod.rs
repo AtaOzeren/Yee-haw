@@ -3,6 +3,8 @@
 
 // Where the Codex program is on Windows and Linux is not known yet.
 #[cfg(target_os = "macos")]
+mod app;
+#[cfg(target_os = "macos")]
 mod import;
 mod lock;
 mod login;
@@ -10,9 +12,11 @@ mod login;
 mod server;
 mod settings;
 mod target;
+#[cfg(target_os = "macos")]
+mod threads;
 
 #[cfg(target_os = "macos")]
-pub(crate) use import::CodexImporter;
+pub(crate) use app::CodexApp;
 #[cfg(test)]
 pub(crate) use login::login_of;
 pub(crate) use target::CodexTarget;
