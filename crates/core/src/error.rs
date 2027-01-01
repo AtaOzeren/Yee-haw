@@ -1,5 +1,8 @@
 use crate::Service;
-use std::{io, path::Path};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -42,6 +45,30 @@ pub enum Error {
     LegacySetupFound,
     #[error("no claude-switch setup was found")]
     NoLegacySetup,
+
+    #[error("no chat matches '{0}'")]
+    UnknownChat(String),
+    #[error("{count} chats match '{query}'; use more of the chat's id")]
+    AmbiguousChat { query: String, count: usize },
+    #[error("sending chats is only possible on macOS so far")]
+    ChatLinksNotSupported,
+    #[error(
+        "'{account}' is not logged in to {app} yet; switch to it and log in once first",
+        app = .service.desktop_app()
+    )]
+    NotSignedIn { service: Service, account: String },
+    #[error("the Codex program was not found in the ChatGPT app; update the app and try again")]
+    CodexNotFound,
+    #[error("the chat '{0}' does not say which folder it works in, which ChatGPT needs to know")]
+    ChatWithoutFolder(String),
+    #[error(
+        "ChatGPT did not take the chat '{0}': it is empty, or it was deleted in ChatGPT before"
+    )]
+    ChatNotTaken(String),
+    #[error("the folder of the chat is gone: {}", .0.display())]
+    ChatFolderGone(PathBuf),
+    #[error("there is nothing in the chat '{0}' to send")]
+    EmptyChat(String),
 
     #[error("another Yee-haw switch is in progress")]
     Busy,

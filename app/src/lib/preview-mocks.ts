@@ -1,13 +1,56 @@
 // Sample answers for the Rust commands, so the board can be designed in a plain browser:
 // `npm run dev`, then open http://localhost:1420/?state=ready (or fresh, legacy, sessions, failure,
-// claude-only, chatgpt-only, absent, unreadable).
+// claude-only, chatgpt-only, absent, unreadable, crowd).
 // Only loaded in development outside Tauri; production builds leave it out.
 
 import { mockIPC } from "@tauri-apps/api/mocks";
-import type { Account, AccountEdit, AccountKey, Board, ServiceState } from "./api";
+import { version } from "../../package.json";
+import type { Account, AccountEdit, AccountKey, Board, Chat, ServiceState } from "./api";
 import type { ServiceName } from "./services";
 
 const SWITCH_DELAY_MS = 1200;
+const HOUR_MS = 3_600_000;
+
+function sampleChats(titles: [string, string][], listedBy: string[][]): Chat[] {
+  return titles.map(([title, folder], order) => ({
+    id: `${folder}-${order}`,
+    title,
+    folder,
+    path: `/work/${folder}`,
+    lastActive: Date.now() - order * order * 5 * HOUR_MS,
+    listedBy: listedBy[order % listedBy.length] ?? [],
+  }));
+}
+
+const CHATS: Record<ServiceName, Chat[]> = {
+  claude: sampleChats(
+    [
+      ["Fix the login bug", "Yee-haw"],
+      ["Sayım stok bugını düzelt", "ayar_oto_b2b"],
+      ["Tray icon on Linux", "Yee-haw"],
+      ["A chat whose title is so long that it cannot possibly fit on one line of the list", "app"],
+      ["Price table", "shop"],
+      ["Release notes", "Yee-haw"],
+      ["Dark mode", "shop"],
+      ["Flaky test in CI", "app"],
+      ["Onboarding copy", "shop"],
+      ["Window buttons", "Yee-haw"],
+      ["Poster edges", "Yee-haw"],
+      ["Sunset colors", "Yee-haw"],
+      ["Tumbleweed speed", "Yee-haw"],
+      ["Icon on Windows", "Yee-haw"],
+      ["Dust clouds", "Yee-haw"],
+    ],
+    [["ata"], ["ata", "ahmet"], [], ["ahmet"]],
+  ),
+  chatgpt: sampleChats(
+    [
+      ["Fix YouTube transcript click", "extension"],
+      ["Review UI issues and plan fixes", "island"],
+    ],
+    [["ata", "work"]],
+  ),
+};
 
 export function installPreviewMocks(initialState: string | null): void {
   let state = initialState;
@@ -62,6 +105,19 @@ export function installPreviewMocks(initialState: string | null): void {
       },
     ],
   };
+  if (state === "crowd") {
+    for (const name of ["Work", "Client", "School"]) {
+      accounts.claude.push({
+        name,
+        command: name.toLowerCase(),
+        icon: "wagon-wheel",
+        color: "mustard",
+        active: false,
+        signedInAs: null,
+        hasDesktopData: true,
+      });
+    }
+  }
   let sessionsRunning = state === "sessions" ? 2 : 0;
   let autostart = false;
 
@@ -127,6 +183,25 @@ export function installPreviewMocks(initialState: string | null): void {
           const active = accounts[choice.service].find((account) => account.active);
           return { account: active?.name ?? "", relaunchError: null };
         }
+        case "list_chats":
+          return CHATS[args.service as ServiceName];
+        case "send_chat": {
+          const parcel = args.parcel as AccountKey & { sessions: string };
+          if (parcel.sessions === "refuse" && sessionsRunning > 0) {
+            throw { kind: "sessionsRunning", count: sessionsRunning };
+          }
+          await new Promise((resolve) => setTimeout(resolve, SWITCH_DELAY_MS));
+          if (state === "failure") {
+            throw { kind: "failed", message: "ChatGPT did not take the chat (example)" };
+          }
+          sessionsRunning = 0;
+          accounts[parcel.service] = accounts[parcel.service].map((account) => ({
+            ...account,
+            active: account.command === parcel.command,
+          }));
+          const active = accounts[parcel.service].find((account) => account.active);
+          return { account: active?.name ?? "", relaunchError: null };
+        }
         case "add_account": {
           const { service, name } = args.account as { service: ServiceName; name: string };
           accounts[service] = [
@@ -175,7 +250,7 @@ export function installPreviewMocks(initialState: string | null): void {
           state = "ready";
           return null;
         case "plugin:app|version":
-          return "0.1.0";
+          return version;
         case "plugin:autostart|is_enabled":
           return autostart;
         case "plugin:autostart|enable":

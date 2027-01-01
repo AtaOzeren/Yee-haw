@@ -3,6 +3,7 @@
   import { onMount } from "svelte";
   import { api, asCommandError, type Link } from "./api";
   import appIcon from "../../src-tauri/icons/app-icon.svg";
+  import BackButton from "./BackButton.svelte";
   import LinkIcon from "./LinkIcon.svelte";
   import { tornEdge } from "./looks";
 
@@ -34,7 +35,7 @@
 </script>
 
 <div class="page">
-  <button class="back" onclick={onclose}>← Back to the board</button>
+  <BackButton onclick={onclose} />
 
   <article class="sheet" aria-labelledby="gazette-title">
     <div class="paper torn-paper" style:clip-path={tornEdge("about-gazette")}>
@@ -111,19 +112,10 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 44px 24px 24px;
-  }
-
-  .back {
-    position: absolute;
-    top: 14px;
-    left: 18px;
-    font-size: 12px;
-    color: var(--sand);
-  }
-
-  .back:hover {
-    color: var(--orange);
+    padding: 36px 24px calc(var(--card-lift) - 6px);
+    scrollbar-color: var(--saddle) transparent;
+    scrollbar-width: thin;
+    mask-image: var(--scroll-fade);
   }
 
   /* The shadow is a filter, so it follows the torn edge. */
@@ -185,9 +177,13 @@
     color: var(--ink-faded);
   }
 
+  /* One paragraph per column. A grid, as WebKit carries a paragraph's margin over into the next
+     column of a multi-column text, which then starts lower. */
   .text {
-    columns: 2;
-    column-gap: 18px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 18px;
+    margin-bottom: 8px;
     font-size: 12.5px;
     line-height: 1.5;
     text-align: justify;
@@ -196,7 +192,7 @@
   }
 
   .text p {
-    margin: 0 0 8px;
+    margin: 0;
   }
 
   /* A woodtype drop cap opens the story. */
@@ -356,7 +352,7 @@
     }
 
     .text {
-      columns: 1;
+      grid-template-columns: 1fr;
     }
 
     .author {

@@ -6,6 +6,7 @@ use crate::{
     Error, Locations, Result, Service,
     accounts::{Account, AccountId, AccountRequest, Avatar, DisplayName, Registry},
     binding::StorageBinding,
+    chats::{self, Chat, ChatId, DesktopList, Draft, NewTranscript},
     claude_code::{self, ClaudeCodeTarget},
     codex::CodexTarget,
     commands::{CommandLinks, LinkReport},
@@ -13,11 +14,11 @@ use crate::{
     fs_util,
     legacy::LegacySetup,
     lock::SwitchLock,
-    platform::System,
+    platform::{ChatToImport, CodexChats, System},
     switcher::Switch,
     target::{LoginTarget, SwitchPlan, SwitchTarget},
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SetupState {
@@ -49,6 +50,20 @@ pub enum SessionPolicy {
 pub struct SwitchRequest {
     pub destination: Destination,
     pub running_sessions: SessionPolicy,
+}
+
+/// A chat to continue with another account, and the switch to that account.
+#[derive(Debug, Clone)]
+pub struct ChatDelivery {
+    pub chat: Chat,
+    pub ride: SwitchRequest,
+}
+
+/// What the desktop app shows when it starts after a switch.
+#[derive(Debug)]
+enum Opening {
+    LastView,
+    Link(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -326,23 +341,13 @@ impl AccountManager {
 
     pub fn summaries(&self) -> Result<Vec<AccountSummary>> {
         let registry = self.load()?;
-        let login = self.login_target();
         registry
             .accounts()
             .iter()
             .map(|account| {
                 let active = account.id == registry.active().id;
-                let (signed_in_as, desktop_data) = if active {
-                    (
-                        login.signed_in_as()?,
-                        self.locations.desktop_data_dir.clone(),
-                    )
-                } else {
-                    (
-                        login.stored_signed_in_as(account.id)?,
-                        self.locations.desktop_stash(account.id),
-                    )
-                };
+                let signed_in_as = self.signed_in_as_of(account, &registry)?;
+                let desktop_data = self.desktop_data_of(account, &registry);
                 Ok(AccountSummary {
                     account: account.clone(),
                     active,
@@ -379,13 +384,164 @@ impl AccountManager {
     /// the new account or, after a failure, as the old one.
     pub fn switch(&self, request: &SwitchRequest) -> Result<SwitchOutcome> {
         let _lock = self.lock()?;
+        self.switch_and_open(request, || Ok(Opening::LastView))
+    }
+
+    /// The chats of the service's command line tool on this computer, the one used last first.
+    pub fn chats(&self) -> Result<Vec<Chat>> {
+        let registry = self.load()?;
+        if self.service() == Service::ChatGpt {
+            return Ok(chats::of_codex(
+                self.codex()?.threads()?,
+                registry.accounts(),
+            ));
+        }
+        let lists = registry
+            .accounts()
+            .iter()
+            .map(|account| {
+                let list = DesktopList::read(&self.desktop_data_of(account, &registry))?;
+                Ok((account.clone(), list))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        chats::all(&self.locations.claude_code_projects_dir, &lists)
+    }
+
+    fn codex(&self) -> Result<&dyn CodexChats> {
+        self.system.codex.as_deref().ok_or(Error::CodexNotFound)
+    }
+
+    /// Switches to an account and opens a chat there. Between Claude accounts it stays the same
+    /// chat, and the accounts it was listed by before keep it in their lists. The other service
+    /// gets a copy: ChatGPT one that further deliveries add to, Claude a new one every time. ChatGPT
+    /// accounts share their chats, so between them only the account changes.
+    pub fn send_chat(&self, delivery: &ChatDelivery) -> Result<SwitchOutcome> {
+        let _lock = self.lock()?;
+        let chat = &delivery.chat;
+        self.check_can_send(chat, &delivery.ride.destination)?;
+        let mut draft = None;
+        let outcome = self.switch_and_open(&delivery.ride, || {
+            let link = match (chat.home, self.service()) {
+                (Service::Claude, Service::Claude) => chat.id.claude_link(),
+                (Service::Claude, Service::ChatGpt) => self.import_chat(chat)?.codex_link(),
+                (Service::ChatGpt, Service::Claude) => {
+                    draft.insert(self.convert_chat(chat)?).id.claude_link()
+                }
+                // All ChatGPT accounts share the chats of Codex.
+                (Service::ChatGpt, Service::ChatGpt) => self.check_has_thread(chat)?.codex_link(),
+            };
+            Ok(Opening::Link(link))
+        })?;
+        if let Some(draft) = draft {
+            draft.keep();
+        }
+        Ok(outcome)
+    }
+
+    fn check_has_thread(&self, chat: &Chat) -> Result<ChatId> {
+        let threads = self.codex()?.threads()?;
+        let found = threads.iter().find(|thread| thread.id == chat.id);
+        found
+            .map(|thread| thread.id)
+            .ok_or_else(|| Error::UnknownChat(chat.id.to_string()))
+    }
+
+    fn import_chat(&self, chat: &Chat) -> Result<ChatId> {
+        let projects_dir = &self.locations.claude_code_projects_dir;
+        self.codex()?.import(&ChatToImport {
+            transcript: &chats::transcript_of(projects_dir, chat.id)?,
+            folder: folder_of(chat)?,
+            title: &chat.title,
+        })
+    }
+
+    fn convert_chat(&self, chat: &Chat) -> Result<Draft> {
+        let messages = self.codex()?.messages(chat.id)?;
+        if messages.is_empty() {
+            return Err(Error::EmptyChat(chat.title.clone()));
+        }
+        NewTranscript {
+            title: &chat.title,
+            folder: folder_of(chat)?,
+            messages: &messages,
+        }
+        .write(&self.locations.claude_code_projects_dir)
+    }
+
+    /// Finds what would stop [`AccountManager::send_chat`] before it changes anything, apart from
+    /// running sessions.
+    pub fn check_can_send(&self, chat: &Chat, to: &Destination) -> Result<()> {
+        let Some(app) = &self.system.desktop else {
+            return Err(Error::DesktopNotInstalled(self.service()));
+        };
+        if !app.can_open_links() {
+            return Err(Error::ChatLinksNotSupported);
+        }
+        self.check_source(chat)?;
+        let registry = self.load()?;
+        let receiver = resolve_in(&registry, to)?;
+        if self.can_open_chats(receiver, &registry)? {
+            Ok(())
+        } else {
+            Err(Error::NotSignedIn {
+                service: self.service(),
+                account: receiver.name.to_string(),
+            })
+        }
+    }
+
+    fn check_source(&self, chat: &Chat) -> Result<()> {
+        if chat.home == Service::Claude {
+            chats::transcript_of(&self.locations.claude_code_projects_dir, chat.id)?;
+        }
+        match (chat.home, self.service()) {
+            (Service::Claude, Service::Claude) => return Ok(()),
+            (Service::ChatGpt, Service::ChatGpt) => return self.codex()?.check_found(),
+            _ => {}
+        }
+        self.codex()?.check_found()?;
+        let folder = folder_of(chat)?;
+        // Claude Code cannot work in a folder that is not there.
+        if self.service() == Service::Claude && !folder.is_dir() {
+            return Err(Error::ChatFolderGone(folder.to_owned()));
+        }
+        Ok(())
+    }
+
+    /// Whether the account is logged in to the desktop app, which would otherwise ask for that
+    /// instead of opening a chat.
+    fn can_open_chats(&self, account: &Account, registry: &Registry) -> Result<bool> {
+        match self.service() {
+            Service::Claude => chats::is_signed_in(&self.desktop_data_of(account, registry)),
+            // The app shares its login with Codex.
+            Service::ChatGpt => Ok(self.signed_in_as_of(account, registry)?.is_some()),
+        }
+    }
+
+    /// Whom the command line tool of an account, in use or not, is logged in as.
+    fn signed_in_as_of(&self, account: &Account, registry: &Registry) -> Result<Option<String>> {
+        let login = self.login_target();
+        if account.id == registry.active().id {
+            login.signed_in_as()
+        } else {
+            login.stored_signed_in_as(account.id)
+        }
+    }
+
+    /// The caller holds the lock. `prepare` runs once nothing but the switch itself can fail any
+    /// more; when it fails, nothing is switched.
+    fn switch_and_open(
+        &self,
+        request: &SwitchRequest,
+        prepare: impl FnOnce() -> Result<Opening>,
+    ) -> Result<SwitchOutcome> {
         let mut registry = self.load()?;
         let target = resolve_in(&registry, &request.destination)?.clone();
         let current = registry.active().clone();
         if target.id == current.id {
             return Ok(SwitchOutcome::AlreadyActive {
                 account: target,
-                desktop: self.start_desktop(),
+                desktop: self.start_desktop(&prepare()?),
             });
         }
         if request.running_sessions == SessionPolicy::Refuse {
@@ -404,6 +560,7 @@ impl AccountManager {
         };
         let checked = Switch::new(vec![&desktop, login], plan).check()?;
         self.check_no_unknown_copy_runs()?;
+        let opening = prepare()?;
         if let Some(app) = &self.system.desktop {
             app.quit()?;
         }
@@ -416,9 +573,9 @@ impl AccountManager {
             Ok(()) => Ok(SwitchOutcome::Switched {
                 from: current,
                 to: target,
-                desktop: self.start_desktop(),
+                desktop: self.start_desktop(&opening),
             }),
-            Err(error @ Error::RolledBack { .. }) => match self.start_desktop() {
+            Err(error @ Error::RolledBack { .. }) => match self.start_desktop(&Opening::LastView) {
                 DesktopStart::Started | DesktopStart::NotInstalled => Err(error),
                 DesktopStart::Failed(launch) => Err(Error::Inconsistent(format!(
                     "{error}; {} could not be started again: {launch}",
@@ -441,13 +598,26 @@ impl AccountManager {
         Ok(())
     }
 
-    fn start_desktop(&self) -> DesktopStart {
+    fn start_desktop(&self, opening: &Opening) -> DesktopStart {
         let Some(app) = &self.system.desktop else {
             return DesktopStart::NotInstalled;
         };
-        match app.launch() {
+        let started = match opening {
+            Opening::LastView => app.launch(),
+            Opening::Link(link) => app.open_link(link),
+        };
+        match started {
             Ok(()) => DesktopStart::Started,
             Err(error) => DesktopStart::Failed(error.to_string()),
+        }
+    }
+
+    /// The desktop app's data of an account, in use or not.
+    fn desktop_data_of(&self, account: &Account, registry: &Registry) -> PathBuf {
+        if account.id == registry.active().id {
+            self.locations.desktop_data_dir.clone()
+        } else {
+            self.locations.desktop_stash(account.id)
         }
     }
 
@@ -634,6 +804,12 @@ fn resolve_in<'r>(registry: &'r Registry, destination: &Destination) -> Result<&
     }
 }
 
+fn folder_of(chat: &Chat) -> Result<&Path> {
+    chat.folder
+        .as_deref()
+        .ok_or_else(|| Error::ChatWithoutFolder(chat.title.clone()))
+}
+
 /// What a removed account's data is called in the Trash.
 fn trash_name(service: Service, account: &Account) -> String {
     match service {
@@ -678,6 +854,8 @@ fn undo_moves(moves: &[FolderMove]) -> Result<()> {
     first_failure.map_or(Ok(()), Err)
 }
 
+#[cfg(test)]
+mod chat_tests;
 #[cfg(test)]
 mod chatgpt_tests;
 #[cfg(test)]

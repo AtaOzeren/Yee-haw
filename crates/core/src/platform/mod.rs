@@ -23,8 +23,14 @@ mod process_table;
 pub use native::DesktopProgram;
 pub(crate) use native::find_desktop;
 
-use crate::{Locations, Result};
-use std::path::Path;
+use crate::{
+    Error, Locations, Result,
+    chats::{ChatId, Message},
+};
+use std::{
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
 
 /// A password item in the system's secret store: the Keychain on macOS, the Credential Manager on
 /// Windows, the Secret Service (GNOME Keyring or KWallet) on Linux.
@@ -49,6 +55,14 @@ pub trait DesktopApp {
     /// Asks the app to quit and returns once none of its processes are left.
     fn quit(&self) -> Result<()>;
     fn launch(&self) -> Result<()>;
+    /// Whether [`DesktopApp::open_link`] works, so that is known before anything changes.
+    fn can_open_links(&self) -> bool {
+        false
+    }
+    /// Starts the app if needed and has it open one of its own links.
+    fn open_link(&self, _link: &str) -> Result<()> {
+        Err(Error::ChatLinksNotSupported)
+    }
 }
 
 pub trait Processes {
@@ -68,12 +82,42 @@ pub trait Recycler {
     fn recycle(&self, folder: &Path) -> Result<()>;
 }
 
+/// A Claude Code chat on its way to Codex.
+#[derive(Debug, Clone, Copy)]
+pub struct ChatToImport<'a> {
+    pub transcript: &'a Path,
+    /// The folder the chat works in.
+    pub folder: &'a Path,
+    pub title: &'a str,
+}
+
+/// A chat in Codex's own list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodexThread {
+    pub id: ChatId,
+    pub title: String,
+    pub folder: PathBuf,
+    pub last_active: SystemTime,
+}
+
+/// The chats of Codex, as Codex itself reads and writes them.
+pub trait CodexChats {
+    /// Fails where there is no Codex that Yee-haw knows of.
+    fn check_found(&self) -> Result<()>;
+    /// The thread the chat is in Codex.
+    fn import(&self, chat: &ChatToImport) -> Result<ChatId>;
+    fn threads(&self) -> Result<Vec<CodexThread>>;
+    fn messages(&self, thread: ChatId) -> Result<Vec<Message>>;
+}
+
 /// The operating system as one service's accounts need it.
 pub struct System {
     pub secrets: Box<dyn SecretStore>,
     /// `None` where the desktop app is not installed.
     pub desktop: Option<Box<dyn DesktopApp>>,
     pub processes: Box<dyn Processes>,
+    /// `None` on systems where it has not been tried.
+    pub codex: Option<Box<dyn CodexChats>>,
     /// `None` where [`Locations::trash_dir`] is the system's trash itself, as on macOS.
     pub recycler: Option<Box<dyn Recycler>>,
 }

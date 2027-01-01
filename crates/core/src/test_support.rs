@@ -1,14 +1,19 @@
 //! Fakes for the operating system, so switching can be tested in a temporary folder.
 
 use crate::{
-    Error, Locations, Result, Service, fs_util,
-    platform::{DesktopApp, DesktopProgram, Processes, Recycler, SecretItem, SecretStore, System},
+    Error, Locations, Result, Service,
+    chats::{ChatId, Message},
+    fs_util,
+    platform::{
+        ChatToImport, CodexChats, CodexThread, DesktopApp, DesktopProgram, Processes, Recycler,
+        SecretItem, SecretStore, System,
+    },
 };
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     rc::Rc,
 };
 
@@ -45,6 +50,7 @@ impl TestLocations {
                 service: "Claude Code-credentials".to_owned(),
                 account: "tester".to_owned(),
             },
+            claude_code_projects_dir: base.join(".claude/projects"),
             codex_home: base.join(".codex"),
             keychain_account: "tester".to_owned(),
             bin_dir: base.join("bin"),
@@ -150,6 +156,8 @@ impl SecretStore for FakeSecrets {
 #[derive(Clone, Default)]
 pub(crate) struct FakeDesktop {
     calls: Rc<RefCell<Vec<&'static str>>>,
+    links: Rc<RefCell<Vec<String>>>,
+    without_links: Rc<Cell<bool>>,
     launch_fails: Rc<Cell<bool>>,
 }
 
@@ -158,8 +166,27 @@ impl FakeDesktop {
         self.calls.borrow().clone()
     }
 
+    /// The links the app was asked to open.
+    pub fn links(&self) -> Vec<String> {
+        self.links.borrow().clone()
+    }
+
+    pub fn refuse_links(&self) {
+        self.without_links.set(true);
+    }
+
     pub fn fail_launches(&self) {
         self.launch_fails.set(true);
+    }
+
+    fn start(&self) -> Result<()> {
+        if self.launch_fails.get() {
+            return Err(Error::Tool {
+                tool: "open".to_owned(),
+                message: "the app did not start".to_owned(),
+            });
+        }
+        Ok(())
     }
 }
 
@@ -171,13 +198,17 @@ impl DesktopApp for FakeDesktop {
 
     fn launch(&self) -> Result<()> {
         self.calls.borrow_mut().push("launch");
-        if self.launch_fails.get() {
-            return Err(Error::Tool {
-                tool: "open".to_owned(),
-                message: "the app did not start".to_owned(),
-            });
-        }
-        Ok(())
+        self.start()
+    }
+
+    fn can_open_links(&self) -> bool {
+        !self.without_links.get()
+    }
+
+    fn open_link(&self, link: &str) -> Result<()> {
+        self.calls.borrow_mut().push("open link");
+        self.links.borrow_mut().push(link.to_owned());
+        self.start()
     }
 }
 
@@ -211,6 +242,68 @@ impl Processes for FakeProcesses {
     }
 }
 
+/// Takes every chat as the thread `thread`, or none without one, and has these chats of its own.
+#[derive(Clone, Default)]
+pub(crate) struct FakeCodex {
+    thread: Option<ChatId>,
+    threads: Vec<CodexThread>,
+    messages: Vec<Message>,
+    imported: Rc<RefCell<Vec<(PathBuf, PathBuf, String)>>>,
+}
+
+impl FakeCodex {
+    pub fn taking_chats_as(thread: ChatId) -> Self {
+        Self {
+            thread: Some(thread),
+            ..Self::default()
+        }
+    }
+
+    pub fn listing(threads: Vec<CodexThread>) -> Self {
+        Self {
+            threads,
+            ..Self::default()
+        }
+    }
+
+    /// Every one of its chats consists of these messages.
+    pub fn saying(messages: Vec<Message>) -> Self {
+        Self {
+            messages,
+            ..Self::default()
+        }
+    }
+
+    /// Transcript, folder and title of every chat.
+    pub fn imported(&self) -> Vec<(PathBuf, PathBuf, String)> {
+        self.imported.borrow().clone()
+    }
+}
+
+impl CodexChats for FakeCodex {
+    fn check_found(&self) -> Result<()> {
+        Ok(())
+    }
+
+    fn import(&self, chat: &ChatToImport) -> Result<ChatId> {
+        self.imported.borrow_mut().push((
+            chat.transcript.to_owned(),
+            chat.folder.to_owned(),
+            chat.title.to_owned(),
+        ));
+        self.thread
+            .ok_or_else(|| Error::ChatNotTaken(chat.title.to_owned()))
+    }
+
+    fn threads(&self) -> Result<Vec<CodexThread>> {
+        Ok(self.threads.clone())
+    }
+
+    fn messages(&self, _thread: ChatId) -> Result<Vec<Message>> {
+        Ok(self.messages.clone())
+    }
+}
+
 /// A Recycle Bin that either takes everything or nothing.
 #[derive(Clone, Copy)]
 pub(crate) enum FakeRecycler {
@@ -234,6 +327,7 @@ pub(crate) struct FakeSystem {
     /// Only the command line tool is on this computer.
     pub without_desktop: bool,
     pub processes: FakeProcesses,
+    pub codex: Option<FakeCodex>,
     pub recycler: Option<FakeRecycler>,
 }
 
@@ -244,6 +338,10 @@ impl FakeSystem {
             desktop: (!self.without_desktop)
                 .then(|| Box::new(self.desktop.clone()) as Box<dyn DesktopApp>),
             processes: Box::new(self.processes.clone()),
+            codex: self
+                .codex
+                .clone()
+                .map(|codex| Box::new(codex) as Box<dyn CodexChats>),
             recycler: self
                 .recycler
                 .map(|recycler| Box::new(recycler) as Box<dyn Recycler>),

@@ -94,6 +94,8 @@ pub struct Locations {
     /// Claude Code's login. Where it is a file, as on Windows and Linux, the item's service is
     /// its path.
     pub claude_code_credentials: SecretItem,
+    /// The transcripts of Claude Code's chats, whatever account they were written with.
+    pub claude_code_projects_dir: PathBuf,
     /// Codex's folder, with its login, settings and threads.
     pub codex_home: PathBuf,
     /// Secret store account name used for Yee-haw's own items, the same one Claude Code uses.
@@ -137,6 +139,7 @@ impl Locations {
             desktop_data_dir: desktop.data_dir,
             claude_code_config_file: claude_code::config_file_path(environment),
             claude_code_credentials: claude_code::credentials_item(environment),
+            claude_code_projects_dir: claude_code::projects_dir(environment),
             codex_home: codex::home(environment),
             keychain_account: claude_code::keychain_account(environment),
             bin_dir: environment.bin_dir(),

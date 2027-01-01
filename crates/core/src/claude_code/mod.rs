@@ -31,6 +31,11 @@ pub(crate) fn config_file_path(environment: &Environment) -> PathBuf {
         .join(CONFIG_FILE)
 }
 
+/// One folder of transcripts per folder Claude Code has worked in.
+pub(crate) fn projects_dir(environment: &Environment) -> PathBuf {
+    config_dir(environment).join("projects")
+}
+
 /// Claude Code's login: an item in the Keychain on macOS.
 #[cfg(target_os = "macos")]
 pub(crate) fn credentials_item(environment: &Environment) -> SecretItem {
@@ -117,6 +122,19 @@ mod tests {
         assert_eq!(
             config_file_path(&environment(home.path(), custom.to_str())),
             custom.join(".claude.json")
+        );
+    }
+
+    #[test]
+    fn transcripts_follow_claude_config_dir() {
+        let home = std::path::Path::new("/home/rider");
+        assert_eq!(
+            projects_dir(&environment(home, None)),
+            home.join(".claude/projects")
+        );
+        assert_eq!(
+            projects_dir(&environment(home, Some("/work"))),
+            std::path::Path::new("/work/projects")
         );
     }
 

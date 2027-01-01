@@ -1,11 +1,22 @@
-//! Codex's own login storage, as Codex itself reads and writes it. The ChatGPT desktop app, the
-//! `codex` command and the editor extensions share it.
+//! Codex's own login storage, as Codex itself reads and writes it, and its import of chats. The
+//! ChatGPT desktop app, the `codex` command and the editor extensions share both.
 
+// Where the Codex program is on Windows and Linux is not known yet.
+#[cfg(target_os = "macos")]
+mod app;
+#[cfg(target_os = "macos")]
+mod import;
 mod lock;
 mod login;
+#[cfg(target_os = "macos")]
+mod server;
 mod settings;
 mod target;
+#[cfg(target_os = "macos")]
+mod threads;
 
+#[cfg(target_os = "macos")]
+pub(crate) use app::CodexApp;
 #[cfg(test)]
 pub(crate) use login::login_of;
 pub(crate) use target::CodexTarget;

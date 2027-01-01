@@ -9,26 +9,30 @@
     type Account,
     type AccountKey,
     type Board,
+    type Chat,
     type ColorName,
     type IconName,
     type RideTrouble,
     type Sessions,
   } from "./lib/api";
+  import CardMenu from "./lib/CardMenu.svelte";
   import ConfirmQuit from "./lib/ConfirmQuit.svelte";
   import ConfirmSwitch from "./lib/ConfirmSwitch.svelte";
   import EditAccount from "./lib/EditAccount.svelte";
-  import Footer from "./lib/Footer.svelte";
+  import { ridersOf } from "./lib/express";
   import { boardIn, boardOut, liftOut, tossIn } from "./lib/motion";
   import FreshSetup from "./lib/FreshSetup.svelte";
   import ImportSetup from "./lib/ImportSetup.svelte";
+  import LastLight from "./lib/LastLight.svelte";
   import NewRiderDialog from "./lib/NewRiderDialog.svelte";
-  import { drawsTitleBar } from "./lib/platform";
+  import type { Page } from "./lib/pages";
+  import { drawsTitleBar, sendsChats } from "./lib/platform";
+  import PonyExpress from "./lib/PonyExpress.svelte";
   import PosterBoard from "./lib/PosterBoard.svelte";
   import { lastTab, rememberTab, tabsOf, wordsOf, type ServiceName } from "./lib/services";
   import ServiceNotice from "./lib/ServiceNotice.svelte";
   import ServiceTabs from "./lib/ServiceTabs.svelte";
   import SessionsQuestion from "./lib/SessionsQuestion.svelte";
-  import SunsetCowboy from "./lib/SunsetCowboy.svelte";
   import Tumbleweed from "./lib/Tumbleweed.svelte";
 
   /** Long enough for every poster of the opening line-up to be hung up and nailed. */
@@ -55,7 +59,9 @@
     icon: IconName;
     color: ColorName;
   } | null>(null);
-  let showingAbout = $state(false);
+  let page = $state<Page>("board");
+  /** The account whose chats the Pony Express shows; null for one in use. */
+  let sender = $state<AccountKey | null>(null);
   /** The service a new account is being named for. */
   let addingRider = $state<ServiceName | null>(null);
   /** The account picked on the board, waiting for "Ride". */
@@ -105,13 +111,13 @@
 
   function openTab(chosen: ServiceName): void {
     chosenTab = chosen;
-    showingAbout = false;
+    page = "board";
     rememberTab(localStorage, chosen);
   }
 
-  /** The new rider dialog opens over the board, so the About page makes way for it. */
+  /** The new rider dialog opens over the board, so other pages make way for it. */
   function addRiderFromAnywhere(): void {
-    showingAbout = false;
+    page = "board";
     addingRider = service;
   }
 
@@ -146,6 +152,29 @@
         }
       },
     };
+  }
+
+  function openExpress(): void {
+    const active = ridersOf(board).filter(({ account }) => account.active);
+    const rider = active.find((each) => each.service === service) ?? active[0];
+    sender = rider ? { service: rider.service, command: rider.account.command } : null;
+    page = "express";
+  }
+
+  function sendChat(from: ServiceName, chat: Chat, to: AccountKey, account: Account): void {
+    void perform({
+      service: to.service,
+      label: `Riding to ${account.name} with the mail…`,
+      request: async (sessions) => {
+        const result = await api.sendChat(chat.id, from, to, sessions);
+        openTab(to.service);
+        if (!account.active) stamped = to;
+        if (result.relaunchError) {
+          const problem = notRelaunched(to.service, result.account, result.relaunchError);
+          failure = `${problem} Then send the chat again.`;
+        }
+      },
+    });
   }
 
   function notRelaunched(owner: ServiceName, account: string, error: string): string {
@@ -201,8 +230,8 @@
     else if (confirmingSwitch) confirmingSwitch = null;
     else if (confirmingQuit) confirmingQuit = false;
     else if (addingRider) addingRider = null;
-    else if (showingAbout) showingAbout = false;
     else if (refused) refused = null;
+    else page = "board";
   }
 
   function onShownOrChanged(): void {
@@ -220,6 +249,8 @@
 <svelte:window onkeydown={onEscape} />
 
 <main>
+  <LastLight />
+
   {#if drawsTitleBar}
     <!-- The window's title bar, empty but for the window buttons: drag it to move the window. -->
     <div class="title-bar" data-tauri-drag-region></div>
@@ -234,16 +265,25 @@
   {/if}
 
   <div class="board-area">
-    {#if showingAbout}
+    {#if page === "about"}
       <div class="view" in:tossIn out:liftOut>
         <AboutPage
-          onclose={() => (showingAbout = false)}
+          onclose={() => (page = "board")}
           onfailure={(message) => (failure = message)}
+        />
+      </div>
+    {:else if page === "express" && board}
+      <div class="view" in:tossIn out:liftOut>
+        <PonyExpress
+          {board}
+          bind:sender
+          disabled={busy !== null}
+          onsend={sendChat}
+          onclose={() => (page = "board")}
         />
       </div>
     {:else}
       <div class="view board-page" in:boardIn out:boardOut>
-        <div class="corner"><SunsetCowboy /></div>
         <ServiceTabs {board} {tabs} selected={service} onselect={openTab} />
         <div class="board" id="board" role="tabpanel" aria-labelledby="tab-{service}">
           <!-- What is open or typed on one tab is not meant for the other. -->
@@ -302,11 +342,12 @@
     <Tumbleweed label={busy} />
   {/if}
 
-  <Footer
+  <CardMenu
     onnewrider={takesRiders ? addRiderFromAnywhere : null}
     disabled={busy !== null}
-    aboutShown={showingAbout}
-    onabout={() => (showingAbout = true)}
+    {page}
+    onexpress={sendsChats && ridersOf(board).length > 0 ? openExpress : null}
+    onabout={() => (page = "about")}
     onquit={() => (confirmingQuit = true)}
   />
 
@@ -361,7 +402,7 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    /* Canyon at dusk: dark at the top, warming toward the sunset in the corner. */
+    /* Canyon at dusk: dark at the top, warming toward the last light on the horizon. */
     background: linear-gradient(
       to bottom,
       var(--canyon-shadow),
@@ -409,8 +450,7 @@
     font-size: 16px;
   }
 
-  /* The sunset is painted on the board's corner; the posters scroll over it. Pages moving in
-     and out stay inside, below the title bar. */
+  /* Pages moving in and out stay inside, below the title bar. */
   .board-area {
     position: relative;
     flex: 1;
@@ -429,19 +469,12 @@
     flex-direction: column;
   }
 
-  .corner {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-  }
-
   .board {
-    /* Above the sunset, which is out of the flow. */
-    position: relative;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     padding: 22px 24px 26px;
+    mask-image: var(--scroll-fade);
   }
 
   .loading {

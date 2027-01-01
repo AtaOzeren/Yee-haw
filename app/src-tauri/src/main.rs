@@ -44,6 +44,8 @@ fn main() -> ExitCode {
             commands::add_account,
             commands::edit_account,
             commands::remove_account,
+            commands::list_chats,
+            commands::send_chat,
             commands::open_link,
             commands::quit,
         ])

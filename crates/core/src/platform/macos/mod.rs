@@ -3,7 +3,7 @@ mod keychain;
 mod processes;
 
 use super::{DesktopApp, System};
-use crate::{Environment, Locations, Result, Service, locations::Desktop};
+use crate::{Environment, Locations, Result, Service, codex::CodexApp, locations::Desktop};
 use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -19,6 +19,9 @@ const CHATGPT: AppBundle = AppBundle {
     id: "com.openai.codex",
     names: &["ChatGPT.app", "Codex.app"],
 };
+
+/// Codex inside the ChatGPT app.
+const CODEX_PROGRAM: &str = "Contents/Resources/codex-cli/bin/codex";
 
 struct AppBundle {
     id: &'static str,
@@ -124,8 +127,21 @@ pub(super) fn system(locations: &Locations) -> System {
             Box::new(desktop_app::MacApp::new(program, processes.clone())) as Box<dyn DesktopApp>
         }),
         processes: Box::new(processes),
+        codex: Some(Box::new(CodexApp {
+            find_program: find_codex,
+            codex_home: locations.codex_home.clone(),
+        })),
         recycler: None,
     }
+}
+
+/// The app is looked for only when it is needed: most of what is done to Claude accounts has
+/// nothing to do with it.
+fn find_codex() -> Option<PathBuf> {
+    let mut folders = vec![PathBuf::from("/Applications")];
+    folders.extend(std::env::home_dir().map(|home| home.join("Applications")));
+    let app = CHATGPT.find(&folders).or_else(|| CHATGPT.find_anywhere())?;
+    Some(app.app_dir.join(CODEX_PROGRAM)).filter(|program| program.is_file())
 }
 
 fn tool_failure(tool: &str, output: &std::process::Output) -> crate::Error {

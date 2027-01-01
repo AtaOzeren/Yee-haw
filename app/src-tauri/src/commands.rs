@@ -3,12 +3,15 @@
 
 use crate::{engine::Engine, links::Link, tray};
 use serde::{Deserialize, Serialize};
+use std::{path::Path, time::SystemTime};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 use yeehaw_core::{
-    AccountEdit, AccountManager, AccountSummary, DesktopStart, Destination, Error, OwnerQuestion,
-    Service, SessionPolicy, SetupQuestions, SetupState, SwitchOutcome, SwitchRequest,
+    AccountEdit, AccountManager, AccountSummary, ChatDelivery, DesktopStart, Destination, Error,
+    OwnerQuestion, Service, SessionPolicy, SetupQuestions, SetupState, SwitchOutcome,
+    SwitchRequest,
     accounts::{AccountId, AccountRequest, Avatar, AvatarColor, AvatarIcon, DisplayName},
+    chats::{Chat, ChatId},
     legacy::LegacySetup,
 };
 
@@ -421,6 +424,88 @@ pub async fn remove_account(app: AppHandle, removal: Removal) -> CommandResult<(
     .await
 }
 
+/// A chat on the Pony Express page.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatView {
+    id: String,
+    title: String,
+    /// The name of the folder the chat works in.
+    folder: Option<String>,
+    /// Where that folder is: two can have the same name.
+    path: Option<String>,
+    /// Milliseconds since 1970, as JavaScript counts.
+    last_active: u64,
+    /// The command names of the accounts whose desktop app lists the chat.
+    listed_by: Vec<String>,
+}
+
+impl From<Chat> for ChatView {
+    fn from(chat: Chat) -> Self {
+        let since_epoch = chat.last_active.duration_since(SystemTime::UNIX_EPOCH);
+        let folder = chat.folder.as_deref().and_then(Path::file_name);
+        Self {
+            id: chat.id.to_string(),
+            title: chat.title,
+            folder: folder.map(|name| name.to_string_lossy().into_owned()),
+            path: chat
+                .folder
+                .as_deref()
+                .map(|path| path.to_string_lossy().into_owned()),
+            last_active: since_epoch
+                .ok()
+                .and_then(|time| u64::try_from(time.as_millis()).ok())
+                .unwrap_or_default(),
+            listed_by: chat
+                .listed_by
+                .iter()
+                .map(|account| account.command.to_string())
+                .collect(),
+        }
+    }
+}
+
+/// The chats of Claude Code or Codex, the one used last first.
+#[tauri::command]
+pub async fn list_chats(app: AppHandle, service: Service) -> CommandResult<Vec<ChatView>> {
+    let chats = on_worker(move || app.state::<Engine>().manager(service)?.chats()).await??;
+    Ok(chats.into_iter().map(ChatView::from).collect())
+}
+
+/// A chat and the account it goes to, and the answer about running sessions.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Parcel {
+    chat: String,
+    /// The service whose command line tool the chat is of.
+    from: Service,
+    service: Service,
+    command: String,
+    sessions: Sessions,
+}
+
+#[tauri::command]
+pub async fn send_chat(app: AppHandle, parcel: Parcel) -> CommandResult<SwitchView> {
+    let id: ChatId = parcel.chat.parse()?;
+    let ride = SwitchRequest {
+        destination: Destination::Command(parcel.command),
+        running_sessions: parcel.sessions.into(),
+    };
+    let handle = app.clone();
+    changing(app, parcel.service, move |manager| {
+        refuse_when_started_by_desktop(manager, &ride.destination)?;
+        let chats = handle.state::<Engine>().manager(parcel.from)?.chats()?;
+        let chat = chats
+            .into_iter()
+            .find(|chat| chat.id == id)
+            .ok_or(Error::UnknownChat(parcel.chat))?;
+        manager
+            .send_chat(&ChatDelivery { chat, ride })
+            .map(SwitchView::from)
+    })
+    .await
+}
+
 /// Opens one of the About page's links in the browser.
 #[tauri::command]
 pub async fn open_link(app: AppHandle, link: Link) -> CommandResult<()> {
@@ -548,6 +633,35 @@ mod tests {
         assert_eq!(
             (removal.service, removal.command.as_str()),
             (Service::Claude, "work")
+        );
+    }
+
+    #[test]
+    fn chats_match_the_typescript_types() {
+        let id = "5cf255c5-b3e4-4c0f-b9e2-61464d45338c";
+        let chat = Chat {
+            id: id.parse().unwrap(),
+            home: Service::Claude,
+            title: "Login".to_owned(),
+            folder: Some("/work/yee-haw".into()),
+            last_active: SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(1_500),
+            listed_by: accounts(),
+        };
+        assert_eq!(
+            serde_json::to_value(ChatView::from(chat)).unwrap(),
+            json!({
+                "id": id, "title": "Login", "folder": "yee-haw",
+                "path": "/work/yee-haw", "lastActive": 1500, "listedBy": ["ata", "ahmet"]
+            })
+        );
+        let parcel: Parcel = serde_json::from_value(json!({
+            "chat": id, "from": "chatgpt", "service": "claude", "command": "ata",
+            "sessions": "allow"
+        }))
+        .unwrap();
+        assert_eq!(
+            (parcel.from, parcel.service),
+            (Service::ChatGpt, Service::Claude)
         );
     }
 

@@ -2,7 +2,7 @@
 
 Switch Claude and ChatGPT between your accounts in one click.
 
-![The Yee-haw board: a wanted poster for every account, a cowboy against the sunset](.github/images/board.png)
+![The Yee-haw board: a wanted poster for every account, the last light on the horizon and a menu of playing cards](.github/images/board.png)
 
 Yee-haw keeps several Claude and ChatGPT accounts on one Mac, Windows or Linux computer. Pick an
 account's poster, or pick it in the menu bar (the system tray on Windows and Linux), and the
@@ -145,6 +145,8 @@ Git Bash needs the account commands' full names, such as `yeehaw-claude-work.cmd
 | `yeehaw add <name>` | Add an account |
 | `yeehaw rename <account> <new name>` | Rename an account and its command |
 | `yeehaw remove <account>` | Remove an account; its desktop app data goes to the Trash or Recycle Bin |
+| `yeehaw chats` | Show the Claude Code chats on this computer, or with `--service chatgpt` those of Codex; `--all` shows more than the latest 20 |
+| `yeehaw send <chat> <account>` | Switch to an account and continue a chat there (macOS) |
 | `yeehaw doctor` | Check the setup and repair the account commands |
 
 These mean Claude accounts. Add `--service chatgpt` for ChatGPT accounts:
@@ -152,6 +154,50 @@ These mean Claude accounts. Add `--service chatgpt` for ChatGPT accounts:
 ```bash
 yeehaw add Work --service chatgpt
 ```
+
+### Continue a chat with another account
+
+On a Mac, a chat can come along to another account. Click **Pony Express** at the bottom of the window
+and drag the chat onto the poster of the account that goes on with it. **See chats** on a poster opens
+the chats of that account, without switching to it.
+
+In the terminal, `yeehaw chats` shows the chats of Claude Code with the accounts that list them. Name
+one by its title or the start of its id:
+
+```bash
+yeehaw send "Fix the login" work
+```
+
+Claude Desktop restarts as that account and opens the chat. It stays one chat: both accounts list
+it and continue the same conversation. Deleting it in one account can delete it for
+both, so archive it instead. Claude's earlier thinking belongs to the account it was
+written with, so the first replies can be slower and use more of the new account's limit. Log in to
+Claude Desktop with an account once before sending it a chat.
+
+With `--service chatgpt` the chat goes to a ChatGPT account and continues in Codex:
+
+```bash
+yeehaw send "Fix the login" work --service chatgpt
+```
+
+ChatGPT gets a copy, and sending the chat again adds its new messages to that copy. Long outputs are
+cut, and images and Claude's thinking stay behind. A chat deleted in ChatGPT cannot be sent there
+again.
+
+ChatGPT shows the chat under the project of its folder. Without such a project it is under
+**Recents**, until you add the folder as a project.
+
+A chat of Codex goes the other way. `yeehaw chats --service chatgpt` shows them, and a Claude account
+is where a chat goes without the option:
+
+```bash
+yeehaw send "Fix the login" work
+```
+
+Claude gets a new copy every time. Images, thinking and the middle of long outputs stay behind, and a
+very long chat loses its oldest part. When a chat of Claude Code has the same title, that one is sent;
+use the id for the one of Codex. ChatGPT accounts
+share the chats of Codex, so between them only the account changes.
 
 ## Where the accounts are kept
 
@@ -202,10 +248,10 @@ The window can also be designed in a plain browser with sample accounts:
 ## Releasing
 
 1. Set the new version in `Cargo.toml`, `app/package.json` and `app/src-tauri/tauri.conf.json`.
-2. Either push a tag with that version, such as `v0.3.0`: GitHub Actions builds the DMG, the
+2. Either push a tag with that version, such as `v0.4.0`: GitHub Actions builds the DMG, the
    Windows installer and the Linux packages and opens a draft release with all of them; review it
    and press **Publish**.
-3. Or publish a release on GitHub's Releases page with a new tag such as `v0.3.0`: GitHub
+3. Or publish a release on GitHub's Releases page with a new tag such as `v0.4.0`: GitHub
    Actions adds the files to that release once they are built.
 
 ## About
